@@ -4,6 +4,64 @@ Changes to the marketplace and its plugins. Each plugin carries its own version 
 `plugin.json`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased (branch `asmsdk-0.5.0`, merged with AsmFoundation.Sdk 0.5.0)
+
+Prepared on 2026-12-04 for AsmFoundation.Sdk 0.5.0, which is not on nuget.org yet: the branch
+is merged, and this section dated, when the SDK is published.
+
+### Changed
+
+- **`asmsdk` 0.5.0, for AsmFoundation.Sdk 0.5.0** (toolchain 0.2.1): .NET projects take asm
+  code the way they take any package. Like the SDK, it has no compatibility layer:
+  - **the skill** (`SKILL.md`): the 0.4.0 to 0.5.0 migration table beside 0.3.0's; a C#, F#
+    and Visual Basic table; the F# bindings (`ASM0150`), bindings below .NET 7 (`ASM0151`),
+    .NET Framework apps (the AnyCPU loader, `ASM0058`, the x86 default), the loader's no-fit
+    exception and `NativeLibrary.TryLoad` (`OptionalOnUnlistedRuntimes`), package chains,
+    `PrivateAssets="all"` on an asm package, `deps.json`'s `localPath` on the .NET 10 SDKs
+    (asm packages to pack again); NASM's and llvm-mc's warning codes (`-nowarn:`,
+    `-warnaserror:`, `TreatWarningsAsErrors` for llvm-mc); `-e` variables and launch profiles
+    through wasmtime, WSL and Docker (`ASM0094`), `dotnet watch`, `ASM0056`, `ASM0057`; a new
+    recipe for the dotnet CLI and the .NET SDK bands (`-graph -isolate`, `--ucr`, publish
+    profiles, `dotnet clean`, `dotnet build-server shutdown`); solution platforms; VS Code's
+    C# Dev Kit and Visual Studio 2022's MSBuild; ten footgun rows; the open bugs (OB-4, OB-5,
+    OB-7, OB-8) among the limits.
+  - **The description fits Claude Code's skill listing.** Claude Code 2.1.322 cuts each skill's
+    listing entry at `skillListingMaxDescChars`, 1,536 characters by default; 0.4.0's
+    description had 1,949, so the model never saw its WebAssembly words, "even when AsmSdk is
+    not named" or the "Not for" line. Rewritten in 1,496 characters (a test now holds it under
+    the limit, and checks that it parses as a plain YAML scalar).
+  - **The references** are re-synced with the documentation site's 0.5.0 pages by the same
+    three-way merge (the v0.4.0 page, the plugin's reference, the 0.5.0 page, with the site's
+    links mapped to the plugin's files before merging); two conflicts, in troubleshooting, took
+    the 0.5.0 rows with the *verified* marks kept. Two references are new, ported from the
+    site: `dotnet-languages-and-chains.md` and `dotnet-cli.md`. `webassembly.md` (the plugin's
+    own) gained llvm-mc's warning codes and `dotnet run`'s variables and launch profiles;
+    `toolchain.md` names 0.2.1. Seventeen links of the 0.4.0 port that led nowhere (site URLs
+    of pages the site does not have, anchors of the site's WebAssembly page) now lead to the
+    plugin's files and sections; a link check over every reference finds none left.
+  - **`check_asmproj.py`: 75 checks** (8 new), by the version a project pins. `ASMPRJ025`: a
+    target calls `GetAsmRuntimeIdentifiers`, removed in 0.5.0 (`MSB4057`). `ASMPRJ026`:
+    `AssemblyName` in `Directory.Build.targets` (0.5.0 renames no output; 0.4.0 split them).
+    `ASMPRJ027`: an `mc-` code in `NoWarn`, `WarningsAsErrors` or `WarningsNotAsErrors` that
+    matches no llvm-mc warning (on 0.4.0, any such code: info). New, the C#, F# and VB
+    projects that reference asm projects: `ASMNET001` (a .NET Framework app the AnyCPU way
+    below C# 9, `ASM0058`), `ASMNET002` (a .NET Framework program for x86, `ASM0040`),
+    `ASMNET003` (F# options, `ASM0150`), `ASMNET004` (no bindings below .NET 7, info),
+    `ASMNET005` (`AsmBindings` options no class shape allows, `ASM0146`). Each was held
+    against the 0.5.0 packages, and every build did what its finding says (`ASM0058`,
+    `ASM0040` for `win-x86`, `ASM0150`, `ASM0146`, `ASM0151`, `MSB4057`, outputs that keep
+    the project's name, a warning a mistyped code leaves in place). Clean on AsmSdk's samples;
+    no new finding on its 109 test projects and 37 .NET consumers.
+  - **`new_asmproj.py`:** SDK 0.5.0 by default. Every kind (library, libc library, static,
+    libc static, exe, libc exe, objects, wasm library, native and wasm, WASI program, packable
+    library) was built for all its RIDs with the 0.5.0 packages: 0 warnings, 0 errors; the
+    Windows programs printed "hello from assembly"; each library got its header and API file.
+  - **The evaluation suite:** every prompt, grader and the build check name 0.5.0.
+    `build_check.py --controls` with the 0.5.0 packages of the release commit, on Windows x64
+    with Docker: 12 of 12 as named, the Linux outputs run (the .NET app printed 10).
+  - **Tests:** 44, with a `v050/` fixture tree for 0.5.0's rules (and 0.4.0 twins of the
+    version-dependent ones) and the description's length and form.
+
 ## 2026-11-26
 
 Released with AsmFoundation.Sdk 0.4.0, which ships WebAssembly: the `asmsdk-wasm` branch is

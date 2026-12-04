@@ -1,4 +1,4 @@
-# Projects: AsmFoundation.Sdk 0.4.0
+# Projects: AsmFoundation.Sdk 0.5.0
 
 An `.asmproj` behaves like an SDK-style `.csproj`:
 
@@ -272,7 +272,9 @@ triggers (`reloc-rel-dword` and `reloc-abs-qword`).
 
 - **`TreatWarningsAsErrors=true`** adds `-w+error`.
 - **.NET's own warning lists take NASM's warning names,** as they take a compiler's codes in a
-  `.csproj`. The name of each warning is printed in brackets after it:
+  `.csproj`. The name of each warning is its code in the build's output
+  (`orphan.asm(9): warning label-orphan: …`; before 0.5.0, in brackets after the text
+  instead):
 
   | Property | `label-orphan` in it becomes | Effect |
   |---|---|---|
@@ -282,14 +284,44 @@ triggers (`reloc-rel-dword` and `reloc-abs-qword`).
 
   They are passed after `-w+error`, so they win. Only entries shaped like NASM's names (lower
   case, with hyphens) are passed on, so one list can hold .NET's and NuGet's codes too:
-  `<NoWarn>$(NoWarn);NU5128;label-orphan</NoWarn>`. llvm-mc has no per-warning switches.
+  `<NoWarn>$(NoWarn);NU5128;label-orphan</NoWarn>`.
+- **llvm-mc's warnings have codes of the SDK's** (GNU-syntax `.s` sources: ARM64,
+  WebAssembly). llvm-mc names none and has no per-warning switches, so the
+  SDK names each warning llvm-mc is known to give, and gives every other warning, and every
+  llvm-mc error, the code `llvm-mc`:
+
+  | Code | llvm-mc's warning |
+  |---|---|
+  | `mc-fill-size-truncated` | `'.fill' directive with size greater than 8 has been truncated to 8` |
+  | `mc-fill-pattern-truncated` | `'.fill' directive pattern has been truncated to 32-bits` |
+  | `mc-fill-negative-count` | `'.fill' directive with negative repeat count has no effect` |
+  | `mc-fill-negative-size` | `'.fill' directive with negative size has no effect` |
+  | `mc-macro-positional` | `macro defined with named parameters which are not used in macro body, possible positional parameter found in body which will have no effect` |
+  | `mc-user` | a `.warning` directive: its own text, or `.warning directive invoked in source file` |
+  | `llvm-mc` | any other warning, and every error |
+
+  The same properties take these codes, with the effect they have on NASM's names: `NoWarn`
+  turns a warning off (it wins), `WarningsAsErrors` makes it an error, `WarningsNotAsErrors`
+  keeps it a warning, and `TreatWarningsAsErrors` makes every other one an error (as it does
+  NASM's; before 0.5.0, llvm-mc's warnings stayed warnings under it). The SDK applies them to what
+  llvm-mc reports: a source whose warning became an error loses the object llvm-mc wrote anyway,
+  so the next build assembles it again, and a change to any of them assembles the `.s` sources
+  again. Before 0.5.0, MSBuild gave each llvm-mc warning a code it made up anew in
+  every build (`G` and eight hex digits), so no switch could name one.
+- **The command line's warning switches take the same names**, because they
+  are the codes: `dotnet build -nowarn:label-orphan`, `-warnaserror:label-orphan`, and
+  `-warnaserror -warnnotaserror:label-orphan` to make every warning an error but that one;
+  `-nowarn:mc-fill-size-truncated` for llvm-mc's. They act on what NASM and llvm-mc reported;
+  under `TreatWarningsAsErrors` the build already reports an error (NASM's, or the SDK's for
+  llvm-mc), which `-warnnotaserror` does not turn back.
 - **`AsmFlags`** passes extra arguments to NASM, and **`AsmLlvmMcFlags`** to llvm-mc.
 
-> [!TIP]
-> By default, NASM's messages are printed as plain text above an `MSB3073: The command …
-> exited with code 1` error, and `-v:q` hides them. Add `<AsmFlags>-Xvc</AsmFlags>`: NASM
-> then reports `file.asm(12): error : …`, which MSBuild counts as an error or warning, and
-> which IDEs link to the right line.
+NASM's messages are MSBuild errors and warnings at their file and line, which IDEs list and
+open at the line: `file.asm(12): error : …`, and a warning's name as its code. A warning that
+comes from inside a macro names the macro's definition in parentheses. llvm-mc's are MSBuild
+errors and warnings at their file, line and column (`add.s(10,14): warning
+mc-fill-size-truncated: …`); one from inside a macro's expansion is placed where the source
+invokes the macro, and says "(in a macro invoked here)".
 
 ## Incremental builds
 

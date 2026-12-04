@@ -1,6 +1,6 @@
 ---
 name: asmsdk
-description: Build, reference, package and release assembly with AsmSdk (the AsmFoundation.Sdk MSBuild SDK) - .asmproj projects that turn NASM (x64), GNU-syntax (ARM64) and LLVM WebAssembly sources into shared libraries, static libraries, programs and .wasm modules for ten runtime identifiers (win-x64, win-arm64, linux-x64, linux-arm64, linux-musl-x64, linux-musl-arm64, osx-x64, osx-arm64, browser-wasm, wasi-wasm) with dotnet build, run and publish them, share them as versioned NuGet packages, and call them from .csproj projects through C# bindings the SDK writes from PROTO and STRUCT lines (and C through a generated header). Use it whenever an .asmproj, AsmFoundation.Sdk, AsmFoundation.Toolchain, AsmFoundation.Templates (dotnet new asmlib, asmexe, asmstatic, asmnet, asmwasm, asmwasmapp) or an msbuild-sdks entry for assembly is involved, or the user wants to build, link, version, package, test, run or ship assembly with MSBuild, dotnet build, run, pack or publish, NuGet, a .sln or .slnx, or CI - including link errors such as "recompile with -fPIC", "undefined symbol", "unrecognised symbol type", "attempted static link of dynamic object", ASM0xxx errors (ASM0013, ASM0023, ASM0080, ASM0109 to ASM0112 after upgrading from 0.3.0, ASM0130 to ASM0149 for PROTO, STRUCT and the bindings), RuntimeIdentifiers and per-RID source files, ImplicitUsings, asmsdk.inc or asmsdk-gnu.inc, TargetFramework libc and the C library stand-ins, Windows DLL exports, Mach-O, single-file or NativeAOT publishing of an app that uses asm, PackAsTool, calling assembly from C# ([AsmLibrary], AsmBindings items) or Python, and WebAssembly - browser-wasm and wasi-wasm from .wasm.s sources (asmsdk-wasm.inc), .wasm modules for JavaScript, WASI programs in wasmtime, .NET WebAssembly apps (Blazor) that link asm, wasm-ld and ASM0054 - even when AsmSdk is not named. Not for MASM, CMake or Makefile builds, inline assembly in C, or questions about what an instruction does.
+description: Build, reference, package and ship assembly with AsmSdk (the AsmFoundation.Sdk MSBuild SDK) - .asmproj projects that turn NASM (x64), GNU-syntax (ARM64) and LLVM WebAssembly sources into shared and static libraries, programs and .wasm modules for ten RIDs (win, linux, linux-musl and osx on x64 and arm64; browser-wasm, wasi-wasm), built, run, published and packed with the dotnet CLI, shared on NuGet, and called from C#, F# and Visual Basic (by project or package, through wrapper packages, .NET Framework too) via C# and F# bindings generated from PROTO and STRUCT lines, or from C via a generated header. Use it whenever an .asmproj, AsmFoundation.Sdk, AsmFoundation.Toolchain, AsmFoundation.Templates (dotnet new asmlib/asmexe/asmstatic/asmnet/asmwasm/asmwasmapp) or an msbuild-sdks entry for assembly is involved, or assembly is built, linked, packaged, tested, run or shipped with MSBuild, NuGet, .sln/.slnx or CI - including link errors ("recompile with -fPIC", "undefined symbol", "attempted static link of dynamic object"), ASM0xxx codes, NASM or llvm-mc warning codes in NoWarn, RuntimeIdentifiers and per-RID sources, ImplicitUsings, asmsdk.inc, TargetFramework libc, DLL exports, NativeAOT or single-file publishing with asm, PackAsTool, [AsmLibrary] and AsmBindings, Python callers, and WebAssembly (.wasm.s sources, wasmtime, .NET WebAssembly apps, ASM0054) - even when AsmSdk is not named. Not for MASM, CMake or Makefile builds, inline assembly in C, or what an instruction does.
 ---
 
 # AsmSdk: assembly projects on MSBuild and NuGet
@@ -12,8 +12,10 @@ AsmSdk is the AsmFoundation's project, dependency and build management for assem
 - `ProjectReference` and `PackageReference` share code between projects;
 - `dotnet pack` turns it into a versioned NuGet package with every RID's binary;
 - `dotnet run` starts a program, and `dotnet publish` writes it with the libraries it links;
-- a `.csproj` that references it gets the binary of the platform it builds or runs for, and
-  calls it through C# bindings the SDK writes from the library's `PROTO` and `STRUCT` lines.
+- a C#, F# or Visual Basic project that references it (by project or by package, also through
+  wrapper packages several levels deep, and in .NET Framework apps) gets the binary of the
+  platform it builds or runs for; C# and F# call it through bindings the SDK writes from the
+  library's `PROTO` and `STRUCT` lines.
 
 One project builds **ten RIDs** from any build machine: the eight native ones, `win-x64`,
 `win-arm64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-x64`,
@@ -24,13 +26,28 @@ files qualified for it (`name.wasm.s`). Restore downloads a bundled toolchain as
 `wasm-ld`, `llvm-ar` and `llvm-readobj`) for five build machines, so nothing needs to be
 installed beyond the .NET SDK.
 
-This skill documents **AsmFoundation.Sdk 0.4.0** (toolchain 0.2.0). Each behavior marked
-*verified* was measured by building with an AsmSdk release and its bundled tools; the
-references are the documentation site's 0.4.0 pages, whose statements are covered by AsmSdk's
-end-to-end tests on five native build machines (Windows x64 and Arm, Linux x64 and ARM64, Apple
-silicon). If `global.json` pins another version, check the SDK's site,
-<https://asmfoundation.github.io/AsmSdk/> (or that release's `docs/asmproj.md`). The site has the
-same facts written for people, so it is the page to link a user to.
+This skill documents **AsmFoundation.Sdk 0.5.0** (toolchain 0.2.1, the tools of 0.2.0). Each
+behavior marked *verified* was measured by building with an AsmSdk release and its bundled
+tools; the references are the documentation site's 0.5.0 pages, whose statements are covered by
+AsmSdk's end-to-end tests on five native build machines (Windows x64 and Arm, Linux x64 and
+ARM64, Apple silicon) with the .NET 10 and .NET 11 SDKs. If `global.json` pins another version,
+check the SDK's site, <https://asmfoundation.github.io/AsmSdk/> (or that release's
+`docs/asmproj.md`). The site has the same facts written for people, so it is the page to link a
+user to.
+
+**0.5.0 builds most 0.4.0 projects unchanged.** These change (no compatibility layer, as
+before):
+
+| 0.4.0 | 0.5.0 |
+|---|---|
+| `TreatWarningsAsErrors` leaves llvm-mc's warnings (`.s` sources: ARM64, WebAssembly) warnings | they are errors too, each with its code (`mc-fill-size-truncated`, …, `llvm-mc`): list the code in `WarningsNotAsErrors` or `NoWarn`, or fix the source |
+| NASM's warning name in brackets after the text; llvm-mc's warnings get a code MSBuild makes up anew in every build | the name is the code: `warning label-orphan: …`, `warning mc-fill-size-truncated: …`, so `-nowarn:` and `-warnaserror:` on the command line take it too |
+| a target of your own calls `GetAsmRuntimeIdentifiers` | call `GetAsmConsumerInfo`: its `RuntimeIdentifiers` metadata is the same list (no alias) |
+| `AssemblyName` set in `Directory.Build.targets` renames the API file, the C header and the import library, but not the binary | it renames no output, as in .NET: set it in the project or in `Directory.Build.props` |
+| `dotnet build -r <rid>` with `GeneratePackageOnBuild=true` packs | a RID's build writes no package (as `-f` writes none in .NET): build without `-r`, or `dotnet pack` |
+| `--include-symbols` with `SymbolPackageFormat=snupkg` writes an empty `.snupkg` | no `.snupkg` (an asm package has no portable PDBs), and the pack says why |
+| a .NET library that takes an asm *package* with `PrivateAssets="all"` packs no library of it; C# below .NET 7 that names the bindings gets a bare `CS0103`; on a .NET 10 SDK an F# or VB app with `BinariesCopyPath` on the package fails with `DllNotFoundException` | pack the asm package again with 0.5.0: its own targets then embed its libraries in that library's package, give `ASM0151`, and write `deps.json`'s `localPath` where the .NET 10 SDKs leave it out |
+| `NativeLibrary.TryLoad` of an asm library with no fitting build returns `false` | a library that is not optional throws the generated loader's no-fit `DllNotFoundException` to `TryLoad`'s caller too: set `OptionalOnUnlistedRuntimes=true` in the library's project, and `TryLoad` returns `false` again |
 
 **0.4.0 broke 0.3.0 projects on purpose, with no compatibility layer.** Each old name stops the
 build with an error that shows the new line (`check_asmproj.py` reports them before a build):
@@ -51,7 +68,7 @@ build with an error that shows the new line (`check_asmproj.py` reports them bef
 0.3.0 made `RuntimeIdentifiers` the platform list and put outputs in
 `bin/<Configuration>/<tfm>/<rid>/`; 0.2.0 renamed every 0.1.0 setting to .NET's own
 (`ASM0100`-`ASM0108`). The [changelog](https://github.com/AsmFoundation/AsmSdk/blob/main/CHANGELOG.md)
-has all three migration tables.
+has all four migration tables.
 
 `<this-skill>` below stands for the skill's base directory, which is shown when the skill
 loads. The scripts live in its `scripts/` folder, and the references in `references/`.
@@ -61,7 +78,7 @@ loads. The scripts live in its `scripts/` folder, and the references in `referen
 1. **Find the pieces:**
    - `*.asmproj` (and its `RuntimeIdentifiers`, if any);
    - `global.json` (`"msbuild-sdks": { "AsmFoundation.Sdk": "<version>" }`), or a version on
-     the project's first line (`<Project Sdk="AsmFoundation.Sdk/0.4.0">`);
+     the project's first line (`<Project Sdk="AsmFoundation.Sdk/0.5.0">`);
    - `*.slnx` / `*.sln`;
    - `nuget.config`;
    - `Directory.Build.props` and `Directory.Packages.props`.
@@ -69,7 +86,8 @@ loads. The scripts live in its `scripts/` folder, and the references in `referen
    reports the footguns below, with the file, line and fix, judged for the platforms each
    source is built for. It reads files only.
 3. **Build:** `dotnet build`. Each RID's inner build prints `<Project> -> <output>`. A NASM
-   or `llvm-mc` error is reported at its file and line; an `lld` error names the object.
+   or `llvm-mc` error or warning is reported at its file and line, a warning with its name as
+   the MSBuild code (`warning label-orphan: …`); an `lld` error names the object.
 4. **Inspect the outputs:** `python <this-skill>/scripts/inspect_output.py <file>` (ELF, PE,
    Mach-O or WebAssembly) rather than reasoning about them (see
    [Verify the outputs](#verify-the-outputs)).
@@ -77,7 +95,7 @@ loads. The scripts live in its `scripts/` folder, and the references in `referen
 ## The model in one screen
 
 ```text
-global.json            { "msbuild-sdks": { "AsmFoundation.Sdk": "0.4.0" } }
+global.json            { "msbuild-sdks": { "AsmFoundation.Sdk": "0.5.0" } }
 nuget.config           only when the SDK or your packages come from a private or local feed
 App.slnx               <Project Path="Crc/Crc.asmproj" Type="13B669BE-BB05-4DDF-9536-439F39A36129" />
 Crc/Crc.asmproj        <Project Sdk="AsmFoundation.Sdk"> ... <RuntimeIdentifiers>...</RuntimeIdentifiers>
@@ -96,7 +114,9 @@ Crc/x.linux.asm        a file-name qualifier narrows a source to some RIDs (most
 | `Objects` | objects in `obj/` | | | | linked by a referencing asm project |
 
 - Every output lands in `bin/<Configuration>/<tfm>/<rid>/`, `<tfm>` being `freestanding` or
-  `libc`. `dotnet build -o <folder>` gives each RID `<folder>/<rid>/`.
+  `libc`. `dotnet build -o <folder>` gives each RID `<folder>/<rid>/`. Under a solution's x64
+  or ARM64 platform (Visual Studio's dropdown) every RID still builds, under `bin/<Platform>/`
+  as a `.csproj`'s outputs do (0.4.0 stopped the other architecture's RIDs with `NETSDK1032`).
 - `<name>` is `AssemblyName`. It defaults to the project name, as in .NET. **`PackageId`
   defaults to it too**, so two projects that share an `AssemblyName` (a static and a shared
   build of one library) need a `PackageId` each, or restore fails with "Ambiguous project name".
@@ -105,9 +125,12 @@ Crc/x.linux.asm        a file-name qualifier narrows a source to some RIDs (most
 - A library with `PROTO` or `STRUCT` lines also gets `name.api.json` and `name.h` (the C header)
   beside each RID's binary and in `bin/<Configuration>/<tfm>/`.
 
-**Choosing RIDs**, the first that gives any: `-r <rid>`; the RIDs a referencing project asks
-for (`<ProjectReference ... RuntimeIdentifiers="linux-x64;win-x64" />`, a .NET app's RID); the
-project's own `<RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>` (or one
+**Choosing RIDs**, the first that gives any: `-r <rid>` (or `--ucr`, this machine's RID, or a
+publish profile's `RuntimeIdentifier`); the RIDs a referencing project asks for
+(`<ProjectReference ... RuntimeIdentifiers="linux-x64;win-x64" />`, a .NET app's RID, the RID
+a referencing asm project builds: since 0.5.0 also one set in that project itself); the
+project's own
+`<RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>` (or one
 `<RuntimeIdentifier>`); otherwise the build machine's own RID. A `dotnet pack` that would carry
 that default RID alone, or a portable publish or pack of a .NET app that references it, warns
 `ASM0013` with the line to add (*verified*). `ASM0010` stops only a build machine that is none
@@ -156,8 +179,11 @@ needed: glibc 2.34+ or musl (Linux), libSystem (macOS), the Universal C Runtime 
   `ARM64`); a program defines `ASMSDK_EXECUTABLE`, and a project with an `ExportsFile`
   `ASMSDK_EXPORTS_FILE`. NASM tests them with `%ifdef`, llvm-mc with `.ifdef`.
 - `NoWarn`, `WarningsAsErrors` and `WarningsNotAsErrors` take NASM's warning names
-  (`label-orphan`), as a `.csproj`'s take compiler codes; `TreatWarningsAsErrors` adds
-  `-w+error`.
+  (`label-orphan`) and the codes the SDK gives llvm-mc's warnings (`mc-fill-size-truncated`,
+  `mc-user`, …, `llvm-mc` for the rest), as a `.csproj`'s take compiler codes. Each is the
+  warning's MSBuild code, so the command line's `-nowarn:`, `-warnaserror:` and
+  `-warnnotaserror:` take them too. `TreatWarningsAsErrors` makes both tools' warnings errors
+  (NASM's `-w+error`; llvm-mc's since 0.5.0).
 
 **Toolchain:** `AsmToolchain=Bundled` (the default) downloads `AsmFoundation.Toolchain.<host>`
 during restore, for build machines `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64` and
@@ -189,7 +215,7 @@ cd Demo && dotnet run --project Demo.App && dotnet test
 | `asmwasm` | a WebAssembly library (`add.wasm.s`) and a `run.mjs` that calls it from Node |
 | `asmwasmapp` | a `.slnx`: a .NET `browser-wasm` app and the WebAssembly library it calls (needs the `wasm-tools` workload) |
 
-- The projects name the SDK on their first line (`<Project Sdk="AsmFoundation.Sdk/0.4.0">`),
+- The projects name the SDK on their first line (`<Project Sdk="AsmFoundation.Sdk/0.5.0">`),
   so they need no `global.json`; `--sdk-version` picks another. MSBuild takes an exact version
   only: `*`, ranges and `latest` all fail.
 - They list no `RuntimeIdentifiers`: they build for this machine until you list the platforms
@@ -212,7 +238,7 @@ make the project packable.
 By hand, the minimum is the project file and one source per CPU you target:
 
 ```xml
-<Project Sdk="AsmFoundation.Sdk/0.4.0">
+<Project Sdk="AsmFoundation.Sdk/0.5.0">
   <PropertyGroup>
     <AssemblyName>hello</AssemblyName>      <!-- hello.dll, libhello.so, libhello.dylib -->
     <RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>
@@ -227,6 +253,8 @@ By hand, the minimum is the project file and one source per CPU you target:
 - **`dotnet add reference` refuses an `.asmproj`** ("incompatible targeted frameworks": the CLI
   does not know NuGet's `freestanding`/`libc` aliases, dotnet/sdk#57317). Write the
   `<ProjectReference Include="../Hello/Hello.asmproj" />` line.
+- **A C# file-based app** (`dotnet run app.cs`) takes an asm library with
+  `#:project ../Hello/Hello.asmproj` and gets its C# bindings.
 - **In a classic `.sln`,** an entry needs the `Project("{13B669BE-…}") = …` line and
   `ProjectConfigurationPlatforms` lines for it. Without them, the build silently skips the
   project and still reports 0 errors (*verified*). Prefer `.slnx`.
@@ -292,9 +320,16 @@ The SDK, its toolchain package and your own asm packages can come from a folder 
 
 ### Call assembly from .NET
 
-Add a `ProjectReference` from the `.csproj` to the `.asmproj`. The consumer targets reach the
-.NET project through the asm project's implicit `AsmFoundation.Sdk` reference and treat it like
-a package with a `runtimes/` folder.
+Add a `ProjectReference` from the `.csproj` (or `.fsproj`, `.vbproj`) to the `.asmproj`, or a
+`PackageReference` to the asm library's package. The consumer targets reach the .NET project
+through the asm project's implicit `AsmFoundation.Sdk` reference (a package carries its own
+targets instead) and treat it like a package with a `runtimes/` folder.
+
+| | C# | F# | Visual Basic |
+|---|---|---|---|
+| every RID's library, `deps.json` entries | yes | yes | yes |
+| generated bindings (.NET 7 or later) | yes | yes, with the C# names (0.5.0) | no: `<DllImport>` |
+| `[AsmLibrary]` generator, span overloads, the generated loader | yes | no | no |
 
 **The generated bindings.** Give each export a `PROTO` line (and `STRUCT` lines for the structs
 it takes):
@@ -329,6 +364,19 @@ uint crc = Crc.Crc32.CrcUpdate(0, data);   // library "crc", source crc32.asm; a
   integer and pointer parameters differ from `FUNCTION`'s count), `ASM0133` (two RIDs declare it
   differently), `ASM0134`-`ASM0136`, and in C# `ASM0141`-`ASM0148`. The bindings need C# 11
   (`LangVersion`; `ASM0147`).
+- **F# (0.5.0):** an F# project for .NET 7 or later gets the same baseline in F#, with the same
+  names (`let sum = Hello.Add.HelloAdd(40, 2)`): the SDK writes
+  `obj/.../AsmBindings/<Namespace>.g.fs` as a `CompileBefore` item, and a package packed by
+  0.5.0 carries `contentFiles/fs/net7.0/AsmBindings/<library>.fs.pp`, which its targets move
+  before the project's own files. The `AsmBindings` options shape it (modules, or `Instance`
+  classes over externs in a private module); `ProtectedInternal` and `SpanOverloads=true` warn
+  `ASM0150` (F# has neither). Pointers are `nativeptr<T>`, `void*` and function pointers
+  `nativeint`; the generated file has `#nowarn "9"`, and code of yours that uses `fixed` or
+  `nativeptr` needs it too. No generator and no loader for F#.
+- **Below .NET 7** (`netstandard2.0`, .NET Framework, `net6.0`) a project gets no bindings, by
+  project or by package (their string wrappers use `Utf8StringMarshaller`). C# code that names
+  them gets `ASM0151` at the name, beside C#'s `CS0103`, saying so (0.5.0; from a package only
+  when packed by 0.5.0); F# gets its own `FS0039` (OpenBugs OB-7). Declare the import there.
 - **`<AsmGenerateBindings>false</AsmGenerateBindings>`** turns them off, for a project with its
   own imports. Without `PROTO` lines, declare the import yourself:
 
@@ -343,8 +391,28 @@ private static partial uint CrcUpdate(uint crc, ReadOnlySpan<byte> data, nuint l
   it best by the .NET RID graph, copied flat beside the app. None fits: `ASM0040`, or the
   warning `ASM0049` and no library when the asm project sets
   `<OptionalOnUnlistedRuntimes>true</OptionalOnUnlistedRuntimes>` (for an app that copes).
-- **Through a C# wrapper library** (app → `Crc.Net.csproj` → `Crc.asmproj`) the same: the .NET
-  SDK adds the asm project to the app transitively. The wrapper itself builds portable.
+- **When no build fits at run time** (a portable app on a platform the library does not list),
+  the generated loader of a .NET 5+ C# app throws a `DllNotFoundException` at the first call
+  that says so: *"The asm library add has no build that fits this process (linux-musl-x64 or
+  linux-x64; …). The app carries builds for: win-x64, osx-arm64. Add linux-musl-x64 to the
+  RuntimeIdentifiers of add's project…"* (0.5.0). **`NativeLibrary.TryLoad` meets it too**: it
+  raises the same resolving event as a `[DllImport]`, so for a library that is not optional
+  the exception reaches `TryLoad`'s caller (in a static initializer, as a
+  `TypeInitializationException`) instead of a `false`. Code that probes for a library it can
+  do without needs `OptionalOnUnlistedRuntimes=true` in that library's project.
+- **Through wrapper libraries** (app → `Crc.Net` → `Crc.asmproj` or its package): C#, F# and
+  VB wrappers, by project or by package, three levels deep and more, publish and run in every
+  form (RID, self-contained, single file, NativeAOT, trimmed, ReadyToRun). The .NET SDK adds
+  the asm project or package to the app transitively; a package's bindings compile into its
+  direct consumer only (NuGet hands content files to direct users). See
+  `references/dotnet-languages-and-chains.md` for what each kind of hop carries.
+- **.NET Framework 4.6.2+ (C#, 0.5.0):** a `RuntimeIdentifier`, or a program's `PlatformTarget`
+  `x64`/`ARM64` (on any build machine), gets that RID's build beside the app; AnyCPU gets every
+  build in `runtimes/<rid>/native/` and a generated loader that loads the fitting one before
+  the app's code runs. That loader is a module initializer, so it needs C# 9:
+  `<LangVersion>latest</LangVersion>`, or the build stops with `ASM0058`. `x86` (the SDK's
+  default for a .NET Framework program on Windows) is `win-x86`: `ASM0040`. No generated
+  bindings there (C# 11): `[DllImport]`.
 - **Publishing:** `-r <rid>` puts the library beside the app; `PublishSingleFile` beside the
   single file, or inside it with `IncludeNativeLibrariesForSelfExtract=true` (the consumer
   targets mark asm libraries `AssetType=native`); `PublishAot` beside the native program,
@@ -379,12 +447,16 @@ the project's property, or on a `PackageReference` to an asm package:
   `RuntimeIdentifiers` to one RID per OS. Fine in a build for one RID (`native/crc.dll`).
 - **Loading needs no code:** `deps.json` lists each library with `localPath` (`runtimeTargets`
   portable, `native` for one RID); the host loads from any such folder, framework-dependent
-  and self-contained (*verified* on Windows and Linux). A C# project for .NET 5+ that puts a
-  library outside the app folder also gets `obj/.../AsmNativeLibraryLoader.g.cs`, a
-  `ResolvingUnmanagedDll` fallback that runs after .NET's own probing and any resolver of
-  yours: it is how NativeAOT (no `deps.json`) finds `native/crc.dll` (*verified*).
-  `AsmGenerateNativeLibraryLoader=false` turns it off.
-- **`PrivateAssets="all"` on the asm reference of a .NET library** packs every RID's binary
+  and self-contained (*verified* on Windows and Linux). For an asm *package*, the .NET 11 SDK
+  writes that `localPath` itself and the .NET 10 SDKs leave it out, so the package's own
+  targets write it there (packed by 0.5.0: one packed by 0.4.0 has no such targets, and an F#
+  or VB app on a .NET 10 SDK fails with `DllNotFoundException`; a C# app's loader hid it). A
+  C# project for .NET 5+ that puts a library outside the app folder also gets
+  `obj/.../AsmNativeLibraryLoader.g.cs`, a `ResolvingUnmanagedDll` fallback that runs after
+  .NET's own probing and any resolver of yours: it is how NativeAOT (no `deps.json`) finds
+  `native/crc.dll` (*verified*), and so an F# or VB NativeAOT app cannot load a laid-out
+  library. `AsmGenerateNativeLibraryLoader=false` turns it off.
+- **`PrivateAssets="all"` on the asm `ProjectReference` of a .NET library** packs every RID's binary
   into that library's own package (`runtimes/<rid>/native/`, plus `buildTransitive/<tfm>/<id>.targets`
   for `BinariesCopyPath`) and drops the dependency on the asm package. The reference then does
   not flow to referencing projects either, nor do AsmSdk's targets. An app that references
@@ -392,13 +464,22 @@ the project's property, or on a `PackageReference` to an asm package:
   - gets every RID's files where the library's `BinariesCopyPath` put them (the library hands
     them on laid out);
   - gets no `deps.json` entries;
-  - loads through the library's generated loader.
+  - loads through the library's generated loader (C# only: an F# or VB wrapper of this shape
+    breaks an app of its solution, OpenBugs OB-4; a wrapper for several target frameworks
+    packs each library once per framework, `NU5118`, OB-8).
 
   *Verified* on Windows and Linux, in builds and in a single-file publish, where the files
   stay beside the bundle.
+- **`PrivateAssets="all"` on a `PackageReference` to an asm package** (packed by 0.5.0) carries
+  every RID's library into the wrapper's package too, at its path in the asm package, with no
+  dependency and no targets of ours: the wrapper's users get NuGet's layout, and their
+  `BinariesCopyPath` on it moves nothing (OB-5). An asm package packed by 0.4.0 leaves such a
+  wrapper's package with no library at all: pack it again.
 
-See `references/interop.md` for the bindings in full, marshalling, publishing, Python `ctypes`,
-the C header, and tests.
+See `references/interop.md` for the bindings in full (C# and F#), marshalling, publishing,
+.NET Framework, Python `ctypes`, the C header, and tests, and
+`references/dotnet-languages-and-chains.md` for package chains, frameworks, kinds of app and
+NuGet's features.
 
 ### Write C against an asm library
 
@@ -423,6 +504,17 @@ dotnet publish HelloApp -r linux-x64           # bin/Release/libc/linux-x64/publ
 - **`dotnet run`** picks a build this machine runs: its own RID, another it runs natively or
   emulated, the `wasi-wasm` build in wasmtime, then WSL, then Docker (`AsmRunIn` = `Auto`,
   `Host`, `Wasi`, `Wsl` or `Docker`; `ASM0091` when nothing can). `ASM0090` for a library.
+  `dotnet run --ucr` is no switch (it reaches the program): `-p:UseCurrentRuntimeIdentifier=true`.
+- **Variables and launch profiles reach wasmtime, WSL and Docker (0.5.0),** which pass on none
+  of their own environment: the SDK names each `-e` variable (.NET SDK 10.0.300 or later) and
+  each variable of the profile it runs to the runtime, never its value on the command line,
+  and never `PATH`. A profile's `commandLineArgs` arrive through a launcher the SDK writes into
+  `obj/…/asm-run/` (on Windows a small program it assembles with the bundled toolchain, so none
+  with `AsmToolchain=System`); arguments after `--` replace them. `ASM0094` (warning): the
+  launcher could not be written. The .NET 10.0.4xx SDKs drop a profile that holds a comment or
+  a trailing comma.
+- **`dotnet watch`** restarts the program when a `.asm`, `.s` or `.inc` file changes (asm code
+  has no hot reload); before .NET SDK 10.0.300 it needs `--no-hot-reload`.
 - **A program gets the asm shared libraries it links** next to it, with a run path to find them
   there (`$ORIGIN`, `@loader_path`); `BinariesCopyPath` moves them (never on Windows: `ASM0047`).
 - **`dotnet publish`** builds Release and writes one folder per RID. A .NET app or another
@@ -430,7 +522,8 @@ dotnet publish HelloApp -r linux-x64           # bin/Release/libc/linux-x64/publ
   as a helper process.
 - **`<PackAsTool>true</PackAsTool>`** packs it as a .NET tool (a `DotnetTool` package plus one
   `DotnetToolRidPackage` per RID) for `dotnet tool install` (`ASM0053` for anything but a
-  program with one target framework).
+  program with one target framework). A `-p:PackageId=<id>` on the command line names each RID
+  package `<id>.<rid>`; with `-r` it stops with `ASM0056` (put the `PackageId` in the project).
 
 See `references/programs.md`.
 
@@ -479,14 +572,26 @@ each target framework: netstandard1.0 for `freestanding`, netstandard2.0 for `li
   targets both), which a `.csproj` consumer gets by NuGet's own rules;
 - a generated `build/<fw>/` and `buildTransitive/<fw>/` `<PackageId>.props`, which gives an
   asm consumer its RID's build by the RID graph, or `ASM0060`;
-- `<PackageId>.targets` beside them: `BinariesCopyPath` for the package's .NET consumers (a
-  shared library) and the C# bindings' targets (`PROTO` or `STRUCT` lines), in plain MSBuild;
-- with `PROTO` or `STRUCT` lines, the C# bindings: `contentFiles/cs/net7.0/AsmBindings/<AssemblyName>.cs.pp`
-  (the baseline NuGet compiles into each C# consumer) and `build/bindings/` (the API file and
-  the generator, for `[AsmLibrary]`).
+- `<PackageId>.targets` beside them, in plain MSBuild, for the package's .NET consumers:
+  `BinariesCopyPath` (a shared library), the bindings' targets (`PROTO` or `STRUCT` lines), and
+  since 0.5.0 `deps.json`'s `localPath` on the .NET 10 SDKs (a small inline task), the
+  embedding of the libraries in a wrapper that takes the package with `PrivateAssets="all"`,
+  and `ASM0151` for a C# consumer below .NET 7;
+- with `PROTO` or `STRUCT` lines, the bindings: `contentFiles/cs/net7.0/AsmBindings/<AssemblyName>.cs.pp`
+  (the baseline NuGet compiles into each C# consumer), its F# twin
+  `contentFiles/fs/net7.0/AsmBindings/<AssemblyName>.fs.pp` (0.5.0), and `build/bindings/`
+  (the API file and the generator, for `[AsmLibrary]`).
 
 The implicit `AsmFoundation.Sdk` dependency is removed from the `.nuspec` (`ASM0050`): a
-package's consumers need nothing from the SDK, its bindings included.
+package's consumers need nothing from the SDK, its bindings included. **What a package can do
+for its consumers is fixed when it is packed:** repack an asm library with 0.5.0 to give its
+users the F# baseline and the three fixes above.
+
+- **Pack switches:** `dotnet pack --no-build` before a build of that configuration stops with
+  `ASM0057`, naming the missing files; `--include-symbols` with `SymbolPackageFormat=snupkg`
+  writes no `.snupkg` (it holds portable PDBs, and an asm package has none);
+  `GeneratePackageOnBuild=true` packs once, after every RID is built (0.4.0 failed with two
+  RIDs or more), and a build with `-r` writes no package.
 
 - **Public include files must live in `include/`.** A project without an `include/` folder
   packs **no** include files, and its consumers' `%include` fails. A `ProjectReference`
@@ -549,7 +654,14 @@ The lists, versions, startup code and limits are in `references/runtimes-and-lin
   `DisableImplicitFrameworkDefines=true` turn the first two off.
 - **Warnings:** `<NoWarn>$(NoWarn);label-orphan</NoWarn>` gives NASM `-w-label-orphan`,
   `WarningsAsErrors` `-w+error=<name>`, `WarningsNotAsErrors` `-w-error=<name>`; entries shaped
-  otherwise (`NU5128`, `ASM0013`) are left to their tools.
+  otherwise (`NU5128`, `ASM0013`) are left to their tools. llvm-mc has no per-warning switches,
+  so the SDK applies the same three properties to what it reports, by the codes it gives
+  llvm-mc's warnings (0.5.0): `mc-fill-size-truncated`, `mc-fill-pattern-truncated`,
+  `mc-fill-negative-count`, `mc-fill-negative-size`, `mc-macro-positional`, `mc-user` (a
+  `.warning` directive), and `llvm-mc` for every other warning and error. A warning made an
+  error deletes the object llvm-mc wrote anyway, so the next build reports it again. On the
+  command line: `dotnet build -nowarn:label-orphan`, `-warnaserror:mc-user`, or
+  `-warnaserror -warnnotaserror:label-orphan`.
 - **Options set outside the project file are tracked:** a define, `NoWarn`, `ImplicitUsings`
   or `AsmFlags` changed in `Directory.Build.props` or with `-p:` assembles again (the SDK's
   `assemble-options.txt`). Linker arguments there are not: `dotnet build --no-incremental`.
@@ -578,22 +690,48 @@ settings can share one file with C# projects (*verified*):
 
 ```xml
 <PropertyGroup Condition="'$(UsingAsmFoundationSdk)' == 'true'">
-  <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  <TreatWarningsAsErrors>true</TreatWarningsAsErrors>   <!-- NASM's and, since 0.5.0, llvm-mc's -->
   <RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>
 </PropertyGroup>
 ```
+
+Set `AssemblyName` there or in the project, not in `Directory.Build.targets`: from there it
+renames no output (as in .NET, where `TargetName` is fixed before that file is read; 0.4.0
+renamed the API file, the header and the import library but not the binary).
 
 For Linux shared libraries, also consider `<LinkerArg Include="-z defs" />` (an item, in an
 `ItemGroup` conditioned on `$(RuntimeIdentifier.StartsWith('linux-'))`). A Linux `.so` links
 even with an undefined symbol, so a misspelled `extern` otherwise fails only when the library
 loads. With `-z defs` it fails at the link (*verified*). Windows and macOS always refuse.
 
+### The dotnet CLI and the .NET SDK bands
+
+Every `dotnet` command takes asm projects as it takes `.csproj` ones (`references/dotnet-cli.md`
+lists each command and the switches AsmSdk's suite runs on every build machine). What to know:
+
+- **.NET 10 (every band) and .NET 11 SDKs are supported.** `dotnet run -e` reaches wasmtime,
+  WSL and Docker from 10.0.300 on; `dotnet watch` needs `--no-hot-reload` before 10.0.300.
+  Visual Studio 2022 (MSBuild 17.14) builds with a .NET 10 SDK only: SDK 11.0.100 requires
+  MSBuild 18.7 (Visual Studio 2026).
+- **MSBuild's static graph** (`-graph`, and `-graph -isolate` since 0.5.0) builds across .NET
+  and asm projects. Restore first and build with `--no-restore`: NuGet's restore fails
+  `-isolate` for any project; a build with `-r` fails `-isolate` at .NET's own negotiation for
+  a C# reference (asm references pass).
+- **`--ucr`** builds this machine's RID, as `-r` does, and **a publish profile's**
+  `RuntimeIdentifier` and `PublishDir` apply (`-p:PublishProfile=X`; both ignored before 0.5.0).
+- **`dotnet clean`** deletes a library's `<name>.h` and `<name>.api.json` too, and
+  `PublishItemsOutputGroup` of a project with several RIDs lists every RID's files under
+  `<rid>/` (both 0.5.0), for IDE publish profiles and installer projects.
+- **`dotnet build-server shutdown --msbuild`** stops what an asm build leaves running and
+  holding the SDK's task assembly (MSBuild nodes, and the .NET 11 SDK's MSBuild server, which
+  builds by default), without stopping other builds' C# compiler server.
+
 ### Build WebAssembly
 
 `references/webassembly.md` is the full story; the shape (*verified*):
 
 ```xml
-<Project Sdk="AsmFoundation.Sdk/0.4.0">
+<Project Sdk="AsmFoundation.Sdk/0.5.0">
   <PropertyGroup>
     <RuntimeIdentifiers>browser-wasm;wasi-wasm</RuntimeIdentifiers>
   </PropertyGroup>
@@ -661,7 +799,11 @@ explanation and templates are in `references/nasm-for-asmsdk.md` and `references
 - **NASM's and llvm-mc's errors are MSBuild errors** at their file and line, relative to the
   project (`x.asm(12): error : …`; the SDK runs NASM with `-Xvc`), followed by `ASM0007`: the
   object was deleted, so the next build assembles the source again. IDEs list them and open the
-  line.
+  line. **Their warnings carry codes** (0.5.0): NASM's name (`orphan.asm(9): warning
+  label-orphan: …`; a warning from inside a macro names the macro's definition too), and the
+  SDK's names for llvm-mc's (`add.s(10,14): warning mc-fill-size-truncated: …`, at the line
+  that invokes a macro). NASM's `fatal:` messages are errors. NASM writes its messages to
+  `<object>.messages` (`-Z`), which the SDK logs; `ASM0008` (warning) when it cannot read them.
 - **`lld` errors are recognized** (`lld : error : undefined symbol: x`); the lines after them
   name the object and the source line.
 - **Image checks after each Windows and macOS link:** `ASM0080` (a 32-bit absolute address in a
@@ -672,27 +814,41 @@ explanation and templates are in `references/nasm-for-asmsdk.md` and `references
   `AsmToolchain`), `ASM0003` (a target framework other than `freestanding`/`libc`), `ASM0004`
   (a `.s` source with a toolchain without llvm-mc), `ASM0005` (System toolchain without a
   suitable `AsmLinkerCommand`), `ASM0006` (no toolchain package for this build machine),
-  `ASM0007`, `ASM0010`-`ASM0013` (RIDs; `ASM0013` a warning), `ASM0015` (freestanding macOS
-  program), `ASM0016`-`ASM0019` (WebAssembly), `ASM0020`-`ASM0025` (source selection),
-  `ASM0026` (a generated file), `ASM0030` (`ExportsFile`), `ASM0040`-`ASM0042` and `ASM0049`
-  (.NET consumers), `ASM0043`-`ASM0046` (`BinariesCopyPath`), `ASM0047`, `ASM0048`, `ASM0051`-
-  `ASM0053` (programs), `ASM0054`-`ASM0055` (.NET WebAssembly apps), `ASM0050`, `ASM0060`,
-  `ASM0061` (packages), `ASM0070` (C library stand-in), `ASM0080`-`ASM0082` (image checks),
-  `ASM0090`-`ASM0093` (`dotnet run`), `ASM0100`-`ASM0108` (0.1.0 settings), `ASM0109`-`ASM0112`
-  (0.3.0 names), `ASM0130`-`ASM0136` (`PROTO`, `STRUCT`, the API file), `ASM0140`-`ASM0149`
-  (the C# bindings and the C header). `references/project-reference.md` has each one's cause and
-  fix.
+  `ASM0007`, `ASM0008` (NASM's messages unreadable; warning), `ASM0010`-`ASM0013` (RIDs;
+  `ASM0013` a warning), `ASM0015` (freestanding macOS program), `ASM0016`-`ASM0019`
+  (WebAssembly), `ASM0020`-`ASM0025` (source selection), `ASM0026` (a generated file),
+  `ASM0030` (`ExportsFile`), `ASM0040`-`ASM0042` and `ASM0049` (.NET consumers), `ASM0043`-
+  `ASM0046` (`BinariesCopyPath`), `ASM0047`, `ASM0048`, `ASM0051`-`ASM0053` (programs),
+  `ASM0054`-`ASM0055` (.NET WebAssembly apps), `ASM0050`, `ASM0060`, `ASM0061` (packages),
+  `ASM0056` (a tool's RID pack with a command-line `PackageId`), `ASM0057` (`pack --no-build`
+  before a build), `ASM0058` (a .NET Framework app or library without a RID, below C# 9),
+  `ASM0070` (C library stand-in), `ASM0080`-`ASM0082` (image checks), `ASM0090`-`ASM0094`
+  (`dotnet run`; `ASM0094` its launcher, a warning), `ASM0100`-`ASM0108` (0.1.0 settings),
+  `ASM0109`-`ASM0112` (0.3.0 names), `ASM0130`-`ASM0136` (`PROTO`, `STRUCT`, the API file),
+  `ASM0140`-`ASM0149` (the C# bindings and the C header), `ASM0150` (an F# project's bindings
+  cannot follow a setting; warning), `ASM0151` (a C# project below .NET 7 names bindings it
+  cannot have). `references/project-reference.md` has each one's cause and fix.
 
 ## IDEs
 
-Rider, Visual Studio and VS Code show an `.asmproj` like a `.csproj`: `.asm` and `.s` files as
+Rider and Visual Studio show an `.asmproj` like a `.csproj`: `.asm` and `.s` files as
 `Compile` items, every other file of the folder (`.inc` files among them) as `None`
 (*verified* through MSBuild). Opening a solution never assembles or links: design-time builds
 skip `CoreCompile`. A C# project's IntelliSense knows the generated bindings of its asm
 references from their first build on, and a package's from its restore (*verified* through
 Rider's and Visual Studio's design-time builds). If a user sees an empty project or MSB3073 lld
-warnings on load, they are on 0.1.0: upgrade. Details:
-<https://asmfoundation.github.io/AsmSdk/guide/ides.html>.
+warnings on load, they are on 0.1.0: upgrade.
+
+- **VS Code's C# Dev Kit** lists an `.asmproj` as "(not supported)" (its project system loads
+  C# projects only); VS Code's Explorer shows the files, and the solution's Build builds every
+  RID. It runs the app's design-time build once, when the folder opens, so a referenced
+  library's bindings appear after **Developer: Reload Window** following the library's first
+  build (until then IntelliSense shows `CS0103` while the build passes).
+- **Visual Studio 2022** builds asm projects with a .NET 10 SDK only (MSBuild 17.14); the .NET
+  11 SDK needs Visual Studio 2026. A solution's x64 or ARM64 platform builds every RID (0.5.0),
+  and the Configuration Manager's per-project mappings reach an `.asmproj`.
+
+Details: <https://asmfoundation.github.io/AsmSdk/guide/ides.html>.
 
 `references/troubleshooting.md` has every error found so far, with its cause and fix.
 
@@ -734,7 +890,17 @@ Every row was reproduced with an AsmSdk release.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ASM0109`-`ASM0112` after upgrading to 0.4.0 | a 0.3.0 item or switch (`AsmSource`, `AsmInclude`, `EnableDefaultAsmItems`, `AsmLinkLibrary`), or a package packed by 0.3.0 | the line each error shows; pack the package again |
+| `NativeLibrary.TryLoad` throws `DllNotFoundException: The asm library x has no build that fits this process` (often inside a `TypeInitializationException`) instead of returning `false` | since 0.5.0 the generated loader throws its no-fit exception from the resolving event, which `TryLoad` raises too | `<OptionalOnUnlistedRuntimes>true</OptionalOnUnlistedRuntimes>` in the library's project when the app copes without it; otherwise add the RID the message names |
+| `.s` sources fail under `TreatWarningsAsErrors` after moving to 0.5.0, with a code such as `mc-fill-size-truncated` or `llvm-mc` | llvm-mc's warnings are errors under it since 0.5.0 (0.4.0 left them warnings) | fix the source, or list the code in `WarningsNotAsErrors` or `NoWarn` |
+| `DllNotFoundException` in an F# or VB app built with a .NET 10 SDK, from an asm package with `BinariesCopyPath`; C# works | the .NET 10 SDKs write no `deps.json` `localPath`, and a package packed by 0.4.0 has no targets that add it (C#'s loader hid it) | pack the asm package again with 0.5.0 |
+| the package of a .NET library that takes an asm *package* with `PrivateAssets="all"` holds no native file; its users get `DllNotFoundException` | the asm package was packed by 0.4.0, whose targets do not embed its libraries | pack the asm package again with 0.5.0, or drop `PrivateAssets` |
+| `ASM0151` (or only `CS0103`/`CS0400` with a 0.4.0 package) where a `netstandard2.0`, .NET Framework or `net6.0` project calls the bindings | the bindings need .NET 7, so such a project gets none; F# gets `FS0039` | target .NET 7 or later, or declare the import with `[DllImport]` |
+| an F# app under central package management fails at run time: "Could not load file or assembly 'FSharp.Core'" | the F# SDK adds no implicit FSharp.Core under central management | `<PackageReference Include="FSharp.Core" />` with a `PackageVersion` |
+| an F# NativeAOT app throws `NotSupportedException` at its first `printfn` (`IL2104`, `IL3053` at publish) | FSharp.Core's `printf` is not NativeAOT-safe; the asm calls worked | print with `Console.WriteLine` |
+| `ASM0058` in a .NET Framework project | an AnyCPU app (or a library) has no RID, compiles C# 7.3, and the generated loader is a module initializer (C# 9) | `<LangVersion>latest</LangVersion>`, or `<RuntimeIdentifier>win-x64</RuntimeIdentifier>` (a program's `PlatformTarget` x64 names it too) |
+| `NU5118` under `TreatWarningsAsErrors` when packing a wrapper for several target frameworks that embeds an asm *project* (`PrivateAssets="all"`) | each framework packs every library again (OpenBugs OB-8) | embed the asm *package* instead (packed once), or `NU5118` in `WarningsNotAsErrors` |
+| `The launch profile "…" could not be applied` (`trailing comma`, `'/' is invalid after a value`) | a .NET 10.0.4xx SDK reads the profile it runs strictly, for .NET projects too | remove comments and trailing commas inside that profile, or another SDK band |
+| `ASM0109`-`ASM0112` after upgrading from 0.3.0 | a 0.3.0 item or switch (`AsmSource`, `AsmInclude`, `EnableDefaultAsmItems`, `AsmLinkLibrary`), or a package packed by 0.3.0 | the line each error shows; pack the package again |
 | `warning ASM0013` on `dotnet pack` or a portable publish | the project lists no `RuntimeIdentifiers`, so it ships the build machine's RID alone | list the platforms to ship, or `<NoWarn>ASM0013</NoWarn>` when one is the intent |
 | `ASM0010` | no RID at all, on a build machine that is none of the eight | `<RuntimeIdentifiers>…</RuntimeIdentifiers>`, or `-r` |
 | `ASM0023` for an ARM64 RID | NASM only builds x64 | a GNU-syntax `.s` file for ARM64, or drop the RID |
@@ -780,7 +946,9 @@ Every row was reproduced with an AsmSdk release.
 | `references/nasm-for-asmsdk.md` | writing or fixing NASM sources: position-independent code, symbols, `PROTO` and `STRUCT` lines, sections, includes, calling conventions, Linux system calls, templates |
 | `references/programs.md` | `dotnet run`, the libraries a program links, `dotnet publish`, a program as a dependency, `PackAsTool` |
 | `references/dependencies-and-packaging.md` | ProjectReference and PackageReference flows, pack layout per RID, consumer props, versions, feeds, publishing |
-| `references/interop.md` | calling asm from .NET (the generated bindings, `[AsmLibrary]`, P/Invoke by RID, publishing, single file, NativeAOT, tests), Python, or C (the generated header) |
+| `references/interop.md` | calling asm from .NET (the generated C# and F# bindings, `[AsmLibrary]`, P/Invoke by RID, when no build fits, .NET Framework, publishing, single file, NativeAOT, tests), Python, or C (the generated header) |
+| `references/dotnet-languages-and-chains.md` | C#, F# and VB projects that take asm code through wrapper libraries and packages: what each hop carries, where the files land, publishing the end of a chain, frameworks, tests, ASP.NET Core, NuGet's features, the open limits (OB-4, OB-5, OB-7, OB-8) |
+| `references/dotnet-cli.md` | any `dotnet` command with asm projects and its switches (build, clean, restore, run, test, pack, publish, sln, reference, package, tool, new, watch, format, file-based apps, build-server), and where the .NET CLI draws its lines |
 | `references/toolchain.md` | Bundled or System toolchain, the tools and versions, offline builds, unsupported hosts, provenance |
 | `references/ci-and-release.md` | GitHub Actions on several machines, caching, running the outputs, versioning from tags, trusted publishing |
 | `references/troubleshooting.md` | any error message: exact text, cause, fix |
@@ -793,19 +961,23 @@ All three need only Python 3.8+ and read nothing outside the paths given (and th
 
 - `scripts/new_asmproj.py <dir> --kind library|static|exe|objects [--framework libc]
   [--rids "win-x64;linux-x64"] [--assembly-name n] [--sln x.slnx]
-  [--package-id Id --version 1.0.0] [--sdk-version 0.4.0]` scaffolds a project; existing
+  [--package-id Id --version 1.0.0] [--sdk-version 0.5.0]` scaffolds a project; existing
   files are reported and left alone.
 - `scripts/check_asmproj.py <path> [--json] [--no-info]` lints projects and sources for the
   footguns above, judging each source for the RIDs and OSes it builds (a RID-less project takes
   its referencing projects' RIDs; with none known, platform findings are warnings) and for
   `ImplicitUsings`. It reads the SDK's C library lists from the NuGet cache when that version is
-  restored. It exits 1 when it finds an error-level problem.
+  restored. The C#, F# and VB projects under the path that reference an `.asmproj` get the
+  checks of what their build would refuse (a .NET Framework app the AnyCPU way below C# 9,
+  `ASM0058`; a .NET Framework program for x86, `ASM0040`; `AsmBindings` options no class shape
+  allows, `ASM0146`, or F# cannot follow, `ASM0150`) or not give them (bindings below .NET 7).
+  It exits 1 when it finds an error-level problem.
 - `scripts/inspect_output.py <file> [--json] [--expect-type t] [--expect-export s]
   [--expect-needed lib] [--expect-import i] [--expect-nonexec-stack] [--readobj path]`
   summarizes an ELF, PE, Mach-O or WebAssembly output or a static library. It exits 1 when an
   expectation fails.
 
-## Limits of AsmSdk 0.4.0
+## Limits of AsmSdk 0.5.0
 
 - Ten RIDs: x86-64 and ARM64 on Windows, Linux (glibc and musl) and macOS, and WebAssembly's
   `browser-wasm` and `wasi-wasm`. No 32-bit targets, no RISC-V.
@@ -814,7 +986,15 @@ All three need only Python 3.8+ and read nothing outside the paths given (and th
 - macOS has no freestanding programs (`ASM0015`); a `libc` program needs glibc 2.34+ on Linux;
   WebAssembly is `freestanding` only, with no `STRUCT` lines yet.
 - A static glibc executable needs a real sysroot: use `AsmToolchain=System` on Linux.
-- The C# bindings are for C# projects on .NET 7 or later (C# 11); a library's prototypes use
-  fixed-size C types (`int32_t`, not `int` or `long`).
+- The generated bindings are for C# (C# 11) and F# projects on .NET 7 or later; Visual Basic,
+  older frameworks and .NET Framework declare their imports. The `[AsmLibrary]` generator and
+  the generated loader are C# only, so an F# or VB NativeAOT app cannot load a library its
+  `BinariesCopyPath` put in a subfolder. A library's prototypes use fixed-size C types
+  (`int32_t`, not `int` or `long`).
 - A design-time build never builds a reference: an IDE knows a referenced library's bindings
   from its first build on.
+- Open bugs, each a failing test in AsmSdk's suite (`Category=OpenBugs`): an F# or VB wrapper
+  with a private asm `ProjectReference` breaks an app of its solution (OB-4); a wrapper's
+  `BinariesCopyPath` on its asm `PackageReference` does not reach its package's users (OB-5);
+  an F# project below .NET 7 gets `FS0039`, not `ASM0151` (OB-7); a multi-targeted wrapper that
+  embeds an asm project packs each library per framework (`NU5118`, OB-8).

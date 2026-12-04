@@ -146,6 +146,16 @@ ENDDATA message
   with more precision than an f32 is rounded without a word (*verified* on 9,000 random
   literals; the rule is in the footguns). `check_asmproj.py` prints the exact replacement
   (**ASMWASM015**, **ASMWASM016**).
+- **llvm-mc's warnings have codes (0.5.0):** the SDK names each warning llvm-mc is known to give
+  (`mc-fill-size-truncated`, `mc-fill-pattern-truncated`, `mc-fill-negative-count`,
+  `mc-fill-negative-size`, `mc-macro-positional`, `mc-user` for a `.warning` directive) and
+  gives every other warning and every error the code `llvm-mc`, at its file, line and column
+  (a warning from a macro's expansion at the line that invokes the macro).
+  `<NoWarn>$(NoWarn);mc-user</NoWarn>`, `WarningsAsErrors`, `WarningsNotAsErrors` and the
+  command line's `-nowarn:`, `-warnaserror:` take them, and changing them assembles the `.s`
+  sources again. `TreatWarningsAsErrors` makes them errors (0.4.0 left llvm-mc's warnings
+  warnings, with a code MSBuild made up anew in every build): list a code in
+  `WarningsNotAsErrors` or fix the source.
 
 ## PROTO on WebAssembly: the C# bindings
 
@@ -247,6 +257,13 @@ instance.exports.add_ints(40, 2);   // 42; memory is instance.exports.memory
   WASI opens files only under preopened folders (fd 3 is the first); wasmtime 39 answers
   EPERM (63) for a name outside them, and a directory opens and fails at `fd_read` (EBADF), so
   ask `fd_filestat_get` first.
+- **Variables and launch profiles (0.5.0):** wasmtime passes the program none of its own
+  environment, so the SDK names each `dotnet run -e NAME=value` variable to it
+  (`wasmtime run --env NAME`, never the value on the command line; .NET SDK 10.0.300 or later)
+  and each variable of the launch profile it runs (`Properties/launchSettings.json`, any SDK);
+  `PATH` is never passed. A profile's `commandLineArgs` reach the program through a launcher
+  the SDK writes into `obj/…/asm-run/` (arguments after `--` replace them, as for any
+  project); **ASM0094** (warning) when it cannot be written. 0.4.0 passed neither.
 
 ### Another asm project, and packages
 
@@ -303,6 +320,8 @@ instance.exports.add_ints(40, 2);   // 42; memory is instance.exports.memory
 | `error: PROTO and the function macros go between functions` | PROTO or FUNCTION inside a body | move it above the `FUNCTION`; close with `ENDFUNCTION` |
 | `error: Cannot parse real: 0.42`, or `invalid operand for instruction` on `f32.const 1` | a float operand llvm-mc cannot prove exact, or an integer | a short exact decimal or a hex float (footguns above; **ASMWASM015** names it) |
 | `error: type mismatch, expected [] but got [v128]` at `end_loop` / `end_block` | a value left on the stack, often an unused `local.tee` | `local.set` |
+| `warning mc-fill-size-truncated: …` (or another `mc-…` code, or `llvm-mc`), an error under `TreatWarningsAsErrors` | llvm-mc's warning, with its 0.5.0 code | fix the source, or name the code in `WarningsNotAsErrors` or `NoWarn` |
+| ASM0094 (warning) | `dotnet run` could not write the launcher that passes a launch profile's arguments to wasmtime | make `obj/` writable; meanwhile give the arguments after `--` |
 | `no perHostConfigs found` | `dotnet run` of a browser app without the runtimeconfig template | add it |
 | `MONO_WASM: Error loading symbol file dotnet.native.js.symbols: {}` (Node) | harmless | none |
 

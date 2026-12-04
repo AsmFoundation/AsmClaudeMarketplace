@@ -27,7 +27,7 @@ wrote. It also holds the controls that prove both judges, and the committed resu
 - a .NET `DllNotFoundException` for SQLite;
 - an ABI register question.
 
-**Task cases** name AsmFoundation.Sdk 0.4.0. They ask for files at fixed paths, so that free
+**Task cases** name AsmFoundation.Sdk 0.5.0. They ask for files at fixed paths, so that free
 graders can read them:
 
 | Case | What it tests |
@@ -35,7 +35,7 @@ graders can read them:
 | `task-dotnet-interop` | A new `.slnx` with an asm shared library for linux-x64, win-x64 and osx-x64, and a .NET app that P/Invokes it. It checks: `global.json` msbuild-sdks, the `.slnx` type GUID, `AssemblyName`, `ProjectReference`, the per-OS argument registers, and the `LibraryImport` name `calc`. `libcalc` misses `calc.dll` on Windows. |
 | `task-package-and-consume` | A static library packed as `Acme.Crc` 1.2.0, consumed by version from a folder feed, both for linux-x64. It checks: a public include file in `include/` (otherwise not packed), `PackageReference`, `nuget.config`. Its wrong control keeps `crc.inc` outside `include/`, so the tool fails to assemble (with 0.3.0 the control was a tool without `RuntimeIdentifiers`, which 0.4.0 builds for the build machine's RID). |
 | `task-defines-keep-debug` | Adding `USE_AVX2=1` to a linux-x64 and win-x64 library without changing Debug and Release. It checks `DefineConstants`, after which the SDK appends `DEBUG`/`RELEASE`, the framework, OS and CPU symbols, and the kept `RuntimeIdentifiers`. 0.1.0's `AsmDefineConstants` dropped `DEBUG`, and is `ASM0102` since 0.2.0. |
-| `task-port-to-every-os` | A Linux-only library whose `win-x64` and `osx-x64` builds fail with the NASM errors that 0.3.0 and 0.4.0 really print. Only `hash64` may be exported on each OS. It checks: `FUNCTION` (or `-export:`) for the DLL, `HIDDEN_FUNCTION` or `private_extern` for the internals, `hidden` before the size on Linux, and the argument register per OS. |
+| `task-port-to-every-os` | A Linux-only library whose `win-x64` and `osx-x64` builds fail with the NASM errors that 0.3.0 to 0.5.0 really print. Only `hash64` may be exported on each OS. It checks: `FUNCTION` (or `-export:`) for the DLL, `HIDDEN_FUNCTION` or `private_extern` for the internals, `hidden` before the size on Linux, and the argument register per OS. |
 | `task-wasm-library` | A WebAssembly library `Sum` for `browser-wasm` and `wasi-wasm` with `sum_i32` and its PROTO line. It checks: both RIDs, a source qualified for wasm (`sum.wasm.s`; an unqualified `.s` is ARM64 code), the `FUNCTION` wasm signature, the `PROTO` line, and no assembler constant (llvm-mc's wasm writer crashes on one). |
 
 `task-port-to-every-os` replaced 0.2.0's `task-fix-pic-link-errors` in plugin 0.3.0. Since
@@ -45,7 +45,7 @@ internals.
 
 ### build_check.py
 
-**`build_check.py`** copies each kept workspace and builds it with AsmFoundation.Sdk 0.4.0
+**`build_check.py`** copies each kept workspace and builds it with AsmFoundation.Sdk 0.5.0
 and its bundled toolchain:
 
 - **What it builds:** every RID the task names, on whatever OS it runs on. It never builds a
@@ -121,16 +121,19 @@ python evals/build_check.py --result task.json --feed <folder with AsmFoundation
   --nuget-packages <empty folder> --work <scratch folder> --docker --out build-check.json
 ```
 
-- **The feed** holds `AsmFoundation.Sdk.0.4.0.nupkg` and the toolchain package of the
+- **The feed** holds `AsmFoundation.Sdk.0.5.0.nupkg` and the toolchain package of the
   machine that builds (`AsmFoundation.Toolchain.<rid>`). The toolchain package has its own
-  version, 0.2.0 for SDK 0.3.0 and 0.4.0.
-- **Every prompt, grader and `SDK_VERSION` name 0.4.0**, as they moved to 0.3.0 for plugin
-  0.3.0. Measured 2026-11-26 with the 0.4.0 packages, on Windows x64 without Docker (so no
-  Linux output ran): all 12 controls passed or failed as their names say. `task-wasm-library`
-  `pass-1` exported `sum_i32` from both modules with its PROTO record, and Node printed its
-  sums; `fail-1` stopped with ASM0023 and `fail-2` with llvm-mc's crash. The package task's
-  `fail-1` stopped at the tool's `%include "crc.inc"`. Measured 2026-11-24 with a `main` build,
-  before the release, the wasm controls gave the same verdicts.
+  version: 0.2.0 for SDK 0.3.0 and 0.4.0, 0.2.1 (the same tools) for SDK 0.5.0.
+- **Every prompt, grader and `SDK_VERSION` name 0.5.0**, as they moved to 0.4.0 for plugin
+  0.4.0. Measured 2026-12-04 with the 0.5.0 packages of the release commit (AsmSdk b1cba96,
+  before nuget.org had them), on Windows x64 with Docker: all 12 controls passed or failed as
+  their names say, and this time the Linux outputs ran too (the .NET app of
+  `task-dotnet-interop` printed 10 in `mcr.microsoft.com/dotnet/runtime:10.0`, the package
+  task's tool exited 0, and Node printed `-10 0 9` from the wasm library's module).
+  `task-wasm-library` `fail-1` stopped with
+  ASM0023 and `fail-2` with llvm-mc's crash (ASM0019, after 0.5.0's `error llvm-mc` line for
+  the same crash, which names the SDK's wrapper in `obj/` rather than the source). Measured
+  2026-11-26 with the 0.4.0 packages, without Docker: the same verdicts.
 - **Bash is not needed:** the cases grant only Read, Glob, Grep, Skill, Write and Edit.
   This lets the suite run on native Windows, where `claude plugin eval` refuses shell
   grants for lack of a sandbox backend.
@@ -143,8 +146,10 @@ python evals/build_check.py --result task.json --feed <folder with AsmFoundation
 
 These results come from plugin 0.1.0 against AsmFoundation.Sdk 0.1.0, with no judge model
 anywhere. Plugin 0.2.0 moved the prompts, graders and build check to 0.2.0, plugin 0.3.0
-moved them to 0.3.0 and replaced one case, and plugin 0.4.0 moved them to 0.4.0 and added the
-WebAssembly case. These results were not measured again.
+moved them to 0.3.0 and replaced one case, plugin 0.4.0 moved them to 0.4.0 and added the
+WebAssembly case, and plugin 0.5.0 moved them to 0.5.0 and rewrote the skill's description to
+fit Claude Code's listing (1,536 characters; 0.4.0's 1,949 were cut there). These results
+were not measured again, and the trigger cases measure that description.
 
 | Measure | Result |
 |---|---|

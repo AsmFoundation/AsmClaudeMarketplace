@@ -12,7 +12,9 @@ everything that needs none of that, so CI catches a grader, prompt or control th
   the build check catches;
 - the plugin's own linter reports nothing on the correct answers and something on each wrong one;
 - each prompt and grader names the SDK version build_check.py builds with, and build_check.py has
-  a branch for every case.
+  a branch for every case;
+- the skill's description fits Claude Code's skill listing (1,536 characters) and parses as
+  plain YAML, since the trigger cases measure exactly that text.
 
 The graders are read with Python's re; the suite's patterns use only syntax that Python and
 JavaScript share (no lookbehind, no inline flags), so the verdicts match claude plugin eval's.
@@ -247,6 +249,48 @@ class EvalSuiteTests(unittest.TestCase):
                             self.assertEqual([], own)
                         else:
                             self.assertTrue(own, "the linter misses a wrong answer")
+
+
+#: The longest skill description Claude Code lists whole: 2.1.322 cuts each entry of its skill
+#: listing (the description, plus " - " and when_to_use when the skill has one) at
+#: skillListingMaxDescChars, 1,536 characters by default, and ends it with an ellipsis. Plugin
+#: 0.4.0's description had 1,949, so the listing lost its WebAssembly words and its "Not for"
+#: line without a word; the trigger evals measure the description, so it must arrive whole.
+LISTING_LIMIT = 1536
+
+SKILL = os.path.join(TESTS, "..", "skills", "asmsdk", "SKILL.md")
+
+
+class SkillDescriptionTests(unittest.TestCase):
+    """The skill's description reaches the model whole, and its frontmatter parses."""
+
+    def description(self) -> str:
+        """The description line of SKILL.md's frontmatter, without its key.
+
+        Returns:
+            The description text as written (a plain YAML scalar on one line).
+
+        Raises:
+            AssertionError: SKILL.md has no frontmatter description line.
+        """
+        with open(SKILL, encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("---\n"), "SKILL.md must open with YAML frontmatter")
+        match = re.search(r"^description: (.*)$", text.split("---\n", 2)[1], re.M)
+        self.assertIsNotNone(match, "no description in SKILL.md's frontmatter")
+        return match.group(1)
+
+    def test_description_fits_the_skill_listing(self) -> None:
+        """Claude Code lists 1,536 characters of a skill's description: the rest is cut."""
+        self.assertLessEqual(len(self.description()), LISTING_LIMIT)
+
+    def test_description_is_a_plain_yaml_scalar(self) -> None:
+        """An unquoted scalar may hold neither ': ' (YAML reads a mapping) nor ' #' (a comment):
+        either would cut or break the frontmatter for a strict parser."""
+        description = self.description()
+        self.assertNotIn(": ", description)
+        self.assertNotIn(" #", description)
+        self.assertFalse(description.startswith(("'", '"', "[", "{", ">", "|", "*", "&", "!", "%", "@", "`")))
 
 
 if __name__ == "__main__":

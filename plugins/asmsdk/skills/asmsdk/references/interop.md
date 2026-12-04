@@ -199,6 +199,15 @@ int sum = Hello.Add.HelloAdd(40, 2);   // the library "hello", its source add.as
     to C# 7.3, so a `netstandard2.0` project that names it still builds. A written baseline
     does not compile below C# 11 (`CS8936`, measured with `LangVersion` 10): such a project
     sets `AsmGenerateBindings=false`.
+  - **.NET 7 or later:** a C# project for an older framework (`netstandard2.0`, .NET
+    Framework, `net6.0`) gets no bindings at all, by project or by package: their string
+    wrappers use `Utf8StringMarshaller`. Where its code names them anyway, the build fails
+    with `ASM0151` at the name, beside C#'s own `CS0103` or `CS0400`: it names the library,
+    where it comes from and the framework, and says to target .NET 7 or later or to declare the
+    import with `[DllImport]` (before 0.5.0, only C#'s error). Only names that
+    bind to nothing count: a project that declares the import itself, even in a namespace and
+    class named as the bindings would be, builds as before. The SDK adds the analyzer that says
+    it only where a word search of the project's C# files finds the bindings' namespace.
 - **Types:** the fixed-width integers, `float`, `double` and pointers pass as they are (a
   blittable `[DllImport]`, no marshalling); `bool` is one byte; a `const char*` parameter is a
   `string` converted to UTF-8 (on the stack when short); a function pointer is a
@@ -247,7 +256,56 @@ int sum = Hello.Add.HelloAdd(40, 2);   // the library "hello", its source add.as
   API file describes what it exports to its plugins): a program is started, never loaded.
   A .NET WebAssembly app gets them as any app does: its asm reference is built for its RID,
   whose `PROTO` lines are checked against each function's whole wasm type (see
-  [WebAssembly](webassembly.md#proto-the-c-bindings)).
+  [WebAssembly](webassembly.md#proto-on-webassembly-the-c-bindings)).
+
+### F# bindings
+
+An F# project (.NET 7 or later) that references the asm library, as a project or as its
+package, gets the same baseline in F#, with the same names, so a C# and an F# project of one
+solution call the library alike:
+
+```fsharp
+let sum = Hello.Add.HelloAdd(40, 2)   // the library "hello", its source add.asm
+```
+
+- **The baseline** is the C# one's layout in F#'s forms: the namespace named after the library,
+  a module per `.asm` file (folders as namespaces, `Hello.AnswerAsm.Answer()` for a function of
+  its file's name, `Hello.Api` under `Flat`), each function an `extern` declaration, and the
+  `STRUCT`s as sequential F# structs at the namespace's root.
+- **Who writes it:** the SDK, as `obj/<Configuration>/<tfm>/AsmBindings/<Namespace>.g.fs`, added as
+  a `CompileBefore` item (F# compiles its files in order, and the project's own must see the
+  bindings). An asm package carries it beside the C# one, as
+  `contentFiles/fs/net7.0/AsmBindings/<library>.fs.pp`, which the package's targets make a
+  `CompileBefore` item too (NuGet appends a preprocessed content file after the project's own
+  files, where they could not see it).
+- **The same options** shape it (the table above): `Namespace`, `Nesting`, `Visibility`,
+  `ClassKind`, `Virtual`, `Sealed`, `DefaultBindings`. `ClassKind` `Instance` writes a class
+  whose members call externs kept in a private module beside it (`Hello.Add().HelloAdd(40, 2)`);
+  `Virtual` makes them `abstract` members with a `default`, `Sealed` adds `[<Sealed>]`. A package
+  chooses its layout with symbols its targets add to the project's `DefineConstants`
+  (`asmbindings_<package>_NESTING_Files` and so on), because F# has no `#define`.
+- **Two options F# cannot follow** warn `ASM0150` and the build goes on: `ProtectedInternal`
+  (F# has no protected access, so the bindings are public) and `SpanOverloads` set to `true`
+  (F# gets no span overloads: pin a span or an array with `fixed` and pass the pointer and its
+  length).
+- **Types:** the fixed-width integers, `float32`, `double` and `nativeint`/`unativeint` as
+  they are; a pointer is `nativeptr<T>` (C-style `T*` in the `extern`); `void*` and a function
+  pointer are `nativeint` (F# has no unmanaged function pointer type: pass a delegate's
+  `Marshal.GetFunctionPointerForDelegate`, and keep the delegate alive). A `bool` and a
+  `const char*` parameter are marshalled by the runtime (`MarshalAs` `U1` and `LPUTF8Str`),
+  except in a `PROTO fast` function: `SuppressGCTransition` allows no marshalling, so there the
+  extern is blittable and a small function converts.
+- **Structs:** `val mutable` fields at C's offsets. An array becomes one field per element
+  (`uint32_t h[8]` is `H0` to `H7`: F# has no fixed-size buffers); a `bool` field is marshalled as
+  one byte. The SDK's tests fill every kind of struct in F# and have the asm code read it back.
+- **No generator and no loader:** `[AsmLibrary]` and the generated native library loader are
+  C# only. An F# app finds the library through `deps.json`, so a `BinariesCopyPath` layout
+  with NativeAOT (which reads no `deps.json`) cannot load it in F#.
+- **Native pointers** are "unverifiable" to F# (`FS0009`): the generated file turns that
+  warning off for itself (`#nowarn "9"`); code of the project's own that uses `fixed` or
+  `nativeptr` needs the same line.
+- **`<AsmGenerateBindings>false</AsmGenerateBindings>`** turns it off, as for C#. Visual Basic
+  gets no bindings: it declares its imports with `<DllImport>`.
 
 ## Where the binaries go: BinariesCopyPath
 
@@ -316,13 +374,65 @@ No code is needed in the app. Measured with .NET 10 on Windows and Linux:
   for `<name>.dll`, `lib<name>.so` or `lib<name>.dylib` under the app folder, for this
   machine's RID, and on musl for the `linux-<arch>` build too. Turn it off with
   `<AsmGenerateNativeLibraryLoader>false</AsmGenerateNativeLibraryLoader>`; a VB or F#
-  project, or one for an older framework, never gets it.
+  project, or a .NET one before 5, never gets it.
+- **When no build fits:** an app carries every build its library has, and
+  takes the one that fits the machine it runs on; when none does, the first call fails with a
+  `DllNotFoundException` that says so: *"The asm library add has no build that fits this
+  process (linux-musl-x64 or linux-x64; .NET reports linux-musl-x64). The app carries builds
+  for: win-x64, osx-arm64. Add linux-musl-x64 to the RuntimeIdentifiers of add's project…"*. A
+  build that is there but cannot load (a missing dependency) is named with its reason. A
+  library whose project sets `OptionalOnUnlistedRuntimes=true` is left to the app, which then
+  sees .NET's own exception, as code that copes without the library expects.
+  `NativeLibrary.TryLoad` raises the same resolving event as a `[DllImport]` call, so for a
+  library that is *not* optional the exception reaches `TryLoad`'s caller instead of a
+  `false` (in a static initializer, as a `TypeInitializationException`). Code that probes for
+  a library it can do without needs that library's project to set
+  `OptionalOnUnlistedRuntimes=true`; the exception's message says so.
+- **Alpine and other musl Linux:** an AnyCPU app runs there with the library's `linux-musl-x64`
+  build, or with its `linux-x64` one. A freestanding library needs no C library at all, and
+  musl serves the common calls of a glibc build itself (measured in
+  `mcr.microsoft.com/dotnet/runtime:10.0-alpine`).
+
+### .NET Framework
+
+A .NET Framework 4.6.2 or later app (C#, SDK-style project) references an asm library like
+any other:
+
+- **For one RID** (`<RuntimeIdentifier>win-x64</RuntimeIdentifier>` or `win-arm64`): the
+  library goes next to the app, where Windows finds it.
+- **A program's `PlatformTarget` names its RID too**, on every build machine:
+  `<PlatformTarget>x64</PlatformTarget>` serves `win-x64` and `ARM64` serves `win-arm64`. That
+  RID's build of the library, and no other, goes next to the app in `bin/<Configuration>/<tfm>/`,
+  with no loader, so the default C# 7.3 is enough. .NET Framework runs on Windows alone, so such
+  a program's process can only be that RID. `x86` and `ARM` name `win-x86` and `win-arm`, which
+  AsmSdk builds nothing for: the build stops with `ASM0040`. (.NET itself names a .NET Framework
+  program's RID only on Windows and only for x64 and x86, measured with SDKs 10.0.404 and
+  11.0.100; AsmSdk follows the `PlatformTarget` for its libraries alone, and leaves .NET's
+  build RID-less.) Before 0.5.0, an ARM64 program, and any program built on Linux or macOS,
+  took the AnyCPU way below. A .NET Framework library gets no RID from its
+  `PlatformTarget`, as from .NET: it takes the AnyCPU way.
+- **AnyCPU** (`<PlatformTarget>AnyCPU</PlatformTarget>`): every build goes to
+  `runtimes/<rid>/native/`, and the generated loader loads the `win-x64` or `win-arm64` build
+  that fits the process before the app's code runs: .NET Framework reads no `deps.json`, and
+  every `[DllImport]` of that name then binds to the loaded library. When none fits (a 32-bit
+  process, with `Prefer32Bit`), the app stops at once with the exception above; .NET Framework
+  has no later moment for it. The loader is a module initializer, which needs C# 9: set
+  `<LangVersion>latest</LangVersion>`, or the build stops with `ASM0058`. A project that
+  defines `ModuleInitializerAttribute` itself sets
+  `<AsmGenerateModuleInitializerAttribute>false</AsmGenerateModuleInitializerAttribute>`.
+- **The SDK's default for a .NET Framework program** is, on Windows, a 32-bit build
+  (`win-x86`), and AsmSdk builds no x86 code: the build stops with `ASM0040`. Choose AnyCPU,
+  x64, ARM64 or a `RuntimeIdentifier`. On Linux and macOS the default has no RID and builds the
+  AnyCPU way: it is the one case that still builds differently by build machine.
+- **No generated bindings:** they need C# 11, so the app declares its imports with
+  `[DllImport("add")]`, as an F# or VB app does.
 
 | Publish kind | How the library in `native/` was found |
 |---|---|
 | portable, `dotnet build` / `dotnet run` | `deps.json` (`runtimeTargets` + `localPath`) |
 | `-r <rid>`, framework-dependent | `deps.json` (`native` + `localPath`) |
 | `-r <rid> --self-contained` | `deps.json` (`native` + `localPath`) |
+| `-r <rid> -p:PublishTrimmed=true` | `deps.json` (`native` + `localPath`): publish writes its own, and the SDK adds the entries to it |
 | `-p:PublishSingleFile=true` | the library stays in its folder beside the bundle |
 | `-p:PublishAot=true` | the generated loader |
 
@@ -359,6 +469,20 @@ Acme.Calc.1.0.0.nupkg
 
   In a single-file publish the files stay beside the bundle. To place them elsewhere, set
   `BinariesCopyPath` on the wrapper's reference.
+- **Through the asm package** (one packed by 0.5.0 or later): a wrapper that takes the asm
+  *package* privately carries every RID's library the same way, at the path each has in the asm
+  package, and depends on nothing:
+
+  ```xml
+  <PackageReference Include="Calc" Version="1.0.0" PrivateAssets="all" />
+  ```
+
+  The asm package's own targets put the files in (a wrapper that only takes packages never
+  imports AsmFoundation.Sdk's), once, also for a wrapper of several target frameworks. The
+  wrapper's package then carries no `buildTransitive` targets: its users have NuGet's layout,
+  and `BinariesCopyPath` on their reference to it does not move the files. Before 0.5.0, and
+  with an asm package packed by 0.4.0, such a wrapper's package held no library at all, and its
+  users failed with `DllNotFoundException`.
 
 ## Publishing a .NET app
 
@@ -425,8 +549,12 @@ the RID being published (`dotnet build Crc.asmproj -c Release -r win-x64`):
 
   An asm package does not depend on AsmFoundation.Sdk, so the work is done by targets inside
   the package (`buildTransitive/<tfm>/<id>.targets`, plain MSBuild, named for that package
-  only): they move NuGet's items, and the .NET SDK itself writes the new place into
-  `deps.json` as `localPath`. A C# consumer gets a generated loader for NativeAOT, as above.
+  only): they move NuGet's items, and the new place goes into `deps.json` as `localPath`,
+  which the host loads from. The .NET 11 SDK writes it itself; on the .NET 10 SDKs, which
+  leave it out, the package's targets write it, for the build and for publish (an asm package
+  packed by 0.4.0 has no such targets: there, on .NET 10, an F# or Visual Basic app failed
+  with `DllNotFoundException`, and a C# one loaded only through its loader). A C# consumer
+  gets a generated loader for NativeAOT, as above.
   Without the attribute or the property, nothing changes.
 - **The C# bindings come with it.** A package of a library with `PROTO` or
   `STRUCT` lines carries its [generated bindings](#generated-bindings), and a C# consumer for
@@ -553,9 +681,13 @@ assert lib.hello_add(40, 2) == 42
 - **`cffi`:** `cffi` in ABI mode reads a C header, so the `include/<name>.h` you ship for C
   users serves Python too.
 
-Both templates in [Writing NASM for AsmSdk](https://asmfoundation.github.io/AsmSdk/guide/nasm-for-asmsdk.html) were called this way from Python
+Both templates in [Writing NASM for AsmSdk](nasm-for-asmsdk.md) were called this way from Python
 3.12, and returned the expected values: on Windows 11, on Debian (`python:3.12-slim`, glibc)
 and on Alpine (`python:3.12-alpine`, musl).
+
+**Example:** [Crc32C from C++, Python, Rust, Go and Zig](https://asmfoundation.github.io/AsmSdk/examples/callers.html#python-a-package-with-the-library-in-its-wheel)
+packs an assembly library into a Python package. The wheel is tagged `py3-none-<platform>` and
+reads any bytes-like object in place.
 
 ## C and other languages
 
@@ -566,7 +698,7 @@ puts it under the package's `include/`:
 
 ```c
 /*
- * hello.h: the C declarations of hello, written by AsmFoundation.Sdk 0.4.0
+ * hello.h: the C declarations of hello, written by AsmFoundation.Sdk 0.5.0
  * from its PROTO and STRUCT lines (hello.api.json). Do not edit: the next build writes it again.
  */
 #ifndef HELLO_H
@@ -632,5 +764,13 @@ int32_t hello_add(int32_t a, int32_t b);
   Windows. For GNU `ld` on Linux, its objects must carry `.note.GNU-stack`, or recent
   versions warn that the stack is executable.
 
-**Rust, Go and Zig** bind the same functions through their C FFI (`extern "C"`, cgo,
-`@cImport`).
+**C++, Rust, Go and Zig** bind the same functions through their C FFI:
+
+- **C++** includes the header as it is (its `extern "C"` block).
+- **Rust** declares the functions in an `extern "C"` block.
+- **Go** includes the header through cgo.
+- **Zig** translates the header with translate-c.
+
+**Example:** [Crc32C from C++, Python, Rust, Go and Zig](https://asmfoundation.github.io/AsmSdk/examples/callers.html) does all four,
+with Windows' import library and the run paths of Linux and macOS. The end-to-end tests build and
+run each one.

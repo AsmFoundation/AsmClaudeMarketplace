@@ -1,4 +1,4 @@
-# The toolchain: AsmFoundation.Sdk 0.4.0
+# The toolchain: AsmFoundation.Sdk 0.5.0
 
 AsmSdk builds with four tools: two assemblers, NASM for x64 code and LLVM's `llvm-mc` for
 GNU-syntax code (ARM64), a linker (`lld`, which links ELF, PE/COFF and Mach-O) and an archiver
@@ -39,9 +39,10 @@ machines.
   `$NUGET_PACKAGES` when set.
 - **`AsmToolchainVersion` defaults to the version the SDK release was tested with:** `0.1.0`
   for SDK 0.1.0 and 0.2.0, and `0.2.0` for SDK 0.3.0, which needs its `llvm-mc`, and for SDK
-  0.4.0, whose WebAssembly builds use the same `llvm-mc` and lld. Toolchain
-  packages carry their own version, so a new SDK release does not download unchanged tools
-  again.
+  0.4.0, whose WebAssembly builds use the same `llvm-mc` and lld. SDK 0.5.0 takes `0.2.1`: the
+  same tools under a new package version, which carries the package icon, so moving to 0.5.0
+  downloads them once more (41 MB for `win-x64`). Toolchain packages carry their own version,
+  so an SDK release that keeps it does not download unchanged tools again.
 - **A `PackageDownload` is not a dependency.** Packages built from your projects do not list
   the toolchain, and their consumers download their own.
 - **Before each build,** the SDK checks that the tools are present. If one is missing, the
@@ -51,7 +52,7 @@ machines.
 
 ## What is in it
 
-Toolchain 0.2.0:
+Toolchain 0.2.1 (the tools of 0.2.0):
 
 | Tool | Version | Used for |
 |---|---|---|
@@ -74,7 +75,7 @@ tool yourself.
 - the operating system becomes `win-`, `osx-` or `linux-`, and the architecture is kept;
 - distribution identifiers such as `ubuntu.24.04-x64` become `linux-x64`.
 
-| Build machine | `AsmHostRid` | Toolchain 0.2.0 | Toolchain 0.1.0 |
+| Build machine | `AsmHostRid` | Toolchain 0.2.0, 0.2.1 | Toolchain 0.1.0 |
 |---|---|---|---|
 | Windows x64 | `win-x64` | yes | yes |
 | Windows on Arm | `win-arm64` | yes: native LLVM tools; NASM's x64 build runs under Windows' x64 emulation | no |
@@ -110,7 +111,7 @@ and how to run them yourself.
 ```
 
 For example, after a restore on Windows:
-`%USERPROFILE%\.nuget\packages\asmfoundation.toolchain.win-x64\0.2.0\tools\nasm.exe`.
+`%USERPROFILE%\.nuget\packages\asmfoundation.toolchain.win-x64\0.2.1\tools\nasm.exe`.
 
 `dotnet build -v:n` prints every command exactly as run. Copy one and run it from the
 project folder to experiment.
@@ -368,7 +369,8 @@ a .NET 10 file-based app, reads its pins from
 
 ### The pins
 
-Toolchain package version 0.2.0 (0.1.0 used the same downloads, minus the two ARM64 ones):
+Toolchain package versions 0.2.0 and 0.2.1, which hold the same tools (0.1.0 used the same
+downloads, minus the two ARM64 ones):
 
 | Download | SHA-256 |
 |---|---|

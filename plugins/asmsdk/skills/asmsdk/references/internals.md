@@ -1,4 +1,4 @@
-# Internals and extension points: AsmFoundation.Sdk 0.4.0
+# Internals and extension points: AsmFoundation.Sdk 0.5.0
 
 How the SDK plugs into MSBuild, what makes a build incremental, and how to add your own
 steps without fighting it.
@@ -115,8 +115,11 @@ arguments into one.
 
   Transitive project references, which the .NET SDK adds, are processed the same way.
 - **csproj → asm:**
-  - The `.csproj` calls `GetTargetPathWithTargetPlatformMoniker`, which returns nothing,
-    so no assembly reference is added and no `MSB3246` occurs.
+  - The `.csproj` builds the asm project, whose `Build` returns no
+    `TargetPathWithTargetPlatformMoniker` item, so no assembly reference is added and no
+    `MSB3246` occurs. The SDK redefines `GetTargetPathWithTargetPlatformMoniker` as an empty
+    target without MSBuild's `BeforeTargets="GetTargetPath"`, so it never runs and nothing
+    creates the item that the common targets' `Build` and `GetTargetPath` return.
   - Its consumer targets (`buildTransitive/AsmFoundation.Sdk.targets`, through the implicit
     `PackageReference` to the SDK) pick the RIDs to build: the reference's
     `RuntimeIdentifiers` for a portable build, the best match by the RID graph for a
@@ -207,4 +210,4 @@ leads to them, is skipped. A target hooked anywhere else that runs a tool needs
   items, as JSON.
 - **`dotnet build -bl`** writes `msbuild.binlog`. Open it in the MSBuild Structured Log
   Viewer to see every target, its skip reason (up to date) and every property.
-- **[`inspect_output.py`](https://asmfoundation.github.io/AsmSdk/scripts/inspect_output.py)** shows what came out.
+- **[`inspect_output.py`](../scripts/inspect_output.py)** shows what came out.

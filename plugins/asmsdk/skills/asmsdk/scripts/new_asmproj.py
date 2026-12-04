@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scaffold an AsmSdk (.asmproj) project that builds every RID it lists on the first `dotnet build`.
 
-Why this exists: a working AsmFoundation.Sdk 0.4.0 project needs several pieces that are easy
+Why this exists: a working AsmFoundation.Sdk 0.5.0 project needs several pieces that are easy
 to get subtly wrong by hand - global.json's msbuild-sdks entry, RuntimeIdentifiers (without
 them a project builds the build machine's RID alone, and a pack warns ASM0013), the .slnx type
 GUID, a public include/ folder (or packages ship no include files), PROTO lines that agree on
@@ -20,7 +20,7 @@ files it edits in place are global.json (adding the msbuild-sdks entry when miss
 Usage:
     new_asmproj.py <project-dir> [--name NAME] [--kind library|static|exe|objects]
                    [--framework freestanding|libc] [--rids RID;RID...] [--assembly-name NAME]
-                   [--sln PATH.slnx] [--package-id ID] [--version 1.0.0] [--sdk-version 0.4.0]
+                   [--sln PATH.slnx] [--package-id ID] [--version 1.0.0] [--sdk-version 0.5.0]
                    [--root DIR]
 
 WebAssembly (AsmFoundation.Sdk 0.4.0 and later): --rids browser-wasm;wasi-wasm writes
@@ -42,7 +42,7 @@ import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
 #: SDK version the skill documents; global.json gets it unless --sdk-version says otherwise.
-DEFAULT_SDK_VERSION = "0.4.0"
+DEFAULT_SDK_VERSION = "0.5.0"
 
 #: The generic MSBuild ("Common Project System") project type. An .asmproj entry in a .slnx
 #: without it fails with "MSB4025 ... ProjectType '' not found".
@@ -51,7 +51,7 @@ ASMPROJ_TYPE_GUID = "13B669BE-BB05-4DDF-9536-439F39A36129"
 #: Output kinds accepted by --kind, mapped to the csproj-style OutputType the SDK reads.
 KIND_TO_OUTPUT_TYPE = {"library": "Library", "static": "StaticLibrary", "exe": "Exe", "objects": "Objects"}
 
-#: Every native RID AsmFoundation.Sdk 0.4.0 builds, in the order the SDK lists them.
+#: Every native RID AsmFoundation.Sdk 0.4.0 and 0.5.0 build, in the order the SDK lists them.
 ALL_RIDS = ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "linux-musl-x64", "linux-musl-arm64", "osx-x64", "osx-arm64"]
 
 #: The RIDs a freestanding program can have: macOS supports no static executables (ASM0015).
@@ -710,7 +710,7 @@ def scaffold(args: argparse.Namespace) -> List[str]:
         write_new(os.path.join(project_dir, file_name), source, report)
         if args.sdk_version in ("0.1.0", "0.2.0", "0.3.0"):
             report.append(f"manual   WebAssembly needs AsmFoundation.Sdk 0.4.0 or later ({args.sdk_version} stops a wasm RID "
-                          "with ASM0011): pass --sdk-version 0.4.0")
+                          "with ASM0011): pass --sdk-version 0.5.0")
     ensure_global_json(project_dir, os.path.abspath(args.root), args.sdk_version, report)
     if args.sln:
         ensure_in_slnx(os.path.abspath(args.sln), project_file, report)

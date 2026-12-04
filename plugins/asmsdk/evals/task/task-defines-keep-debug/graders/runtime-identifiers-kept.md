@@ -6,4 +6,4 @@ target:
 pattern: '<RuntimeIdentifiers>\s*linux-x64;win-x64\s*</RuntimeIdentifiers>'
 ---
 
-The runtime identifiers are unchanged: a project without them builds the build machine's RID only (0.4.0's default).
+The runtime identifiers are unchanged: a project without them builds the build machine's RID only (the default since 0.4.0).

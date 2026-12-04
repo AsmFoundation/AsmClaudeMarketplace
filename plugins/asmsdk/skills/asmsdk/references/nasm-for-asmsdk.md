@@ -178,7 +178,7 @@ hash_seed: dq 0x9E3779B97F4A7C15
 
 Measured with one such source built for linux-x64, win-x64 and osx-x64: none of the three
 libraries exports `hash_seed`. With a plain `global` in the macOS branch, `libHash.dylib`
-exports it. [`check_asmproj.py`](https://asmfoundation.github.io/AsmSdk/scripts/check_asmproj.py) reports a symbol
+exports it. [`check_asmproj.py`](../scripts/check_asmproj.py) reports a symbol
 that is internal on one OS and exported on another (`ASMSRC022`).
 
 On ELF (Linux-only files), the directives also give sizes and data types:

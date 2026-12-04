@@ -1,4 +1,4 @@
-# Dependencies and packaging: AsmFoundation.Sdk 0.4.0
+# Dependencies and packaging: AsmFoundation.Sdk 0.5.0
 
 Assembly code is shared the way .NET code is shared:
 

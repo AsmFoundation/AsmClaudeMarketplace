@@ -1,4 +1,4 @@
-# Platforms and runtime identifiers: AsmFoundation.Sdk 0.4.0
+# Platforms and runtime identifiers: AsmFoundation.Sdk 0.5.0
 
 One `.asmproj` builds for eight native platforms and two WebAssembly ones, named the way .NET
 names them: by runtime identifier (RID). Any build machine builds any of them. This file covers
@@ -153,7 +153,7 @@ NASM gets them with `-D`, `llvm-mc` with `--defsym NAME=1`, so `%ifdef MACOS` in
 `.ifdef MACOS` in GNU syntax test the same thing. `DisableImplicitFrameworkDefines=true`
 turns off all but the configuration's, as in .NET. A WebAssembly build defines `BROWSER` or
 `WASI` and `WASM`, as labels instead of defsym constants, which llvm-mc's wasm writer refuses;
-see [WebAssembly](webassembly.md#defines).
+see [WebAssembly](webassembly.md#writing-it).
 
 ### x64: asmsdk.inc
 
@@ -247,7 +247,7 @@ ENDFUNCTION lookup
 | `CALL name` / `TAILCALL name` | `bl` / `b` with the OS's name for a C symbol: one of this module, of a linked static library, or of the C library (the linker routes it through a stub). On x86-64 GNU syntax: `call` / `jmp`, through `@PLT` on Linux. |
 | `ADDRESS reg, label` | The position-independent address of a label of this file. |
 | `RODATA` | Switches to read-only data, which each format names differently (`.section .rodata` is an error on Mach-O). |
-| `PROTO [fast] <C prototype>` | Declares the function's C signature for the generated C# bindings, as `PROTO` in NASM (see [Writing NASM](nasm-for-asmsdk.md#proto-a-functions-c-prototype)). WebAssembly sources have it too, checked against each function's whole wasm type (see [WebAssembly](webassembly.md#proto-the-c-bindings)). |
+| `PROTO [fast] <C prototype>` | Declares the function's C signature for the generated C# bindings, as `PROTO` in NASM (see [Writing NASM](nasm-for-asmsdk.md#proto-a-functions-c-prototype)). WebAssembly sources have it too, checked against each function's whole wasm type (see [WebAssembly](webassembly.md#proto-on-webassembly-the-c-bindings)). |
 | `STRUCT name, <field>, ...` | Declares a struct, as `STRUCT` in NASM, with the same line (see [Writing NASM](nasm-for-asmsdk.md#struct-a-struct-for-the-asm-code-and-for-c)): `ldr x9, [x0, #crc_state.data]`. The SDK reads the line before assembling and the source's wrapper includes its constants, `name.field` and `name_size`, as symbols (`.set`), which llvm-mc keeps as local symbols of the object. The SDK does the layout because GNU macros cannot: llvm-mc hands a macro `uint8_t* data` as the one token `uint8_t*data` (measured). Not in WebAssembly sources yet: an error. |
 
 `x18` is the platform register on Windows (the TEB) and macOS: never use it.

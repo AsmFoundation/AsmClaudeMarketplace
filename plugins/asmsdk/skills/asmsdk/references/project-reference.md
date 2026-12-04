@@ -1,7 +1,7 @@
-# `.asmproj` reference: AsmFoundation.Sdk 0.4.0
+# `.asmproj` reference: AsmFoundation.Sdk 0.5.0
 
 Everything AsmFoundation.Sdk reads from a project, sets, runs and writes, with the exact
-defaults of the 0.3.0 targets. The guides explain when to use each setting. Start at
+defaults of the 0.5.0 targets. The guides explain when to use each setting. Start at
 [What is AsmSdk](https://asmfoundation.github.io/AsmSdk/guide/index.html).
 
 - **Properties** go in a `<PropertyGroup>`, and **items** in an `<ItemGroup>`, as in any
@@ -45,7 +45,7 @@ MSBuild reads a project in this order, and the order explains most surprises:
 2. **The project body.** Your properties and items.
 3. **`Sdk/Sdk.targets`.** It imports these files, in this order:
    1. `Sdk/AsmFoundation.Sdk.Version.props`, generated at pack time:
-      `AsmFoundationSdkVersion=0.4.0` and `AsmFoundationDefaultToolchainVersion=0.2.0`.
+      `AsmFoundationSdkVersion=0.5.0` and `AsmFoundationDefaultToolchainVersion=0.2.1`.
    2. `targets/AsmFoundation.Properties.targets`. **Every SDK default is applied here,
       after your project body.** A default applies only when you left the property empty.
       This file also maps the target framework to a NuGet framework, decomposes the RID, and
@@ -93,7 +93,7 @@ MSBuild reads a project in this order, and the order explains most surprises:
   is NASM for the x64 RIDs, `.s` is GNU syntax for llvm-mc (the ARM64 RIDs, and WebAssembly's
   when qualified `wasm`, `browser` or `wasi`), and a qualifier before the extension (`x.win.asm`,
   `x.linux-musl.asm`, `x.unix.s`, `x.arm64.s`) narrows a file. The most specific file of a
-  name wins. See [Platforms](https://asmfoundation.github.io/AsmSdk/platforms.html#sources-per-platform), and `ASM0020` to
+  name wins. See [Platforms](platforms.md#sources-per-platform), and `ASM0020` to
   `ASM0024` below.
 
 ## Target frameworks
@@ -147,7 +147,7 @@ The mapping makes NuGet's compatibility rules match the linker's:
 | `OutputType` | `Library` | `Library` gives a shared library, `StaticLibrary` a static one, `Exe` or `WinExe` an executable (a console program), and `Objects` object files only. Any other value builds a shared library. The SDK reads it into its internal `_AsmOutputKind` (`SharedLibrary`, `StaticLibrary`, `Executable` or `Objects`) and then **sets `OutputType` back to `Library`**, so the managed SDK never builds an apphost or a runtimeconfig. A target of your own can read `_AsmOutputKind`, but it is internal and may change. |
 | `AssemblyName` | the project name | the base name of every output (see the table above). Libraries get the `lib` prefix on Linux and macOS, because `-l<name>` and .NET's `[DllImport("<name>")]` both look for it there. The packed static library is named after it too, whatever the `PackageId`. |
 | `AsmProduceStaticLibrary` | `false` (`true` for a `Library` built for `browser-wasm` or `wasi-wasm`) | also archive the static library next to a shared one. A referencing project then links the static one. On WebAssembly the archive is what .NET apps and other asm projects link (a module cannot be linked against), and it holds the static libraries and object files the library links, as the module does; `false` there ships the module alone, and hands over the objects instead. |
-| `OptionalOnUnlistedRuntimes` | `false` | `true`: a .NET project built for a RID this library does not build (none of its RIDs serves it) goes on without it, with the warning `ASM0049`, instead of stopping with `ASM0040`. For an app whose code checks for the library and copes with `DllNotFoundException`. A portable .NET build is unaffected. |
+| `OptionalOnUnlistedRuntimes` | `false` | `true`: a .NET project built for a RID this library does not build (none of its RIDs serves it) goes on without it, with the warning `ASM0049`, instead of stopping with `ASM0040`. For an app whose code checks for the library and copes with `DllNotFoundException`. A portable .NET build carries what the library builds, and its generated loader leaves the library to the app where none of its builds fits: no no-fit exception, so `NativeLibrary.TryLoad` returns `false` (without the switch, the loader's `DllNotFoundException` reaches `TryLoad`'s caller). |
 | `TargetName` | `lib$(AssemblyName)` for libraries on Linux and macOS, `$(AssemblyName)` otherwise | set only when empty. Prefer `AssemblyName`. |
 | `TargetFileName` | `$(TargetName)` plus `.dll`, `.so`, `.dylib`, `.lib`, `.a`, `.exe` or nothing | set explicitly per RID, so that the common targets never append `.dll` on their own. |
 
@@ -177,9 +177,9 @@ project built with `-o` does not pass its folder on: its asm references build in
 | `AsmStaticLibraryPath` | `$(TargetPath)` for a `StaticLibrary`; the static library's name beside the shared one with `AsmProduceStaticLibrary` | where the archive goes. Set only when empty. |
 
 Extra linker arguments are `LinkerArg` items (see [Items](#items-and-their-metadata)).
-[Runtimes and linking](https://asmfoundation.github.io/AsmSdk/runtimes-and-linking.html#the-exact-link-lines) has the exact link
+[Runtimes and linking](runtimes-and-linking.md#the-exact-link-lines) has the exact link
 line of each output on each OS, and
-[The C library stand-ins](https://asmfoundation.github.io/AsmSdk/runtimes-and-linking.html#the-c-library-stand-ins) what the SDK
+[The C library stand-ins](runtimes-and-linking.md#the-c-library-stand-ins) what the SDK
 writes for `libc`.
 
 **After each Windows or macOS link**, the SDK checks the image for load-time fixups its loader
@@ -199,7 +199,7 @@ deletes the image, so the next build links and checks again.
 | `AsmFlags` | empty | extra NASM arguments. They are placed before `-I` and `-D`. Recommended: `-Xvc`, which makes NASM messages MSBuild diagnostics. |
 | `AsmLlvmMcFlags` | empty | extra llvm-mc arguments, for `.s` sources. |
 | `TreatWarningsAsErrors` | `false` | adds `-w+error` to NASM. NASM 3 warns `implicit DEFAULT ABS is deprecated` on any memory operand in a file without `default rel` or `default abs`. With this property, that warning fails the build. |
-| `NoWarn`, `WarningsAsErrors`, `WarningsNotAsErrors` | .NET's | each entry shaped like a NASM warning name (lower case, hyphens: `label-orphan`) becomes `-w-<name>`, `-w+error=<name>` or `-w-error=<name>`, after `-w+error`, so it wins; other entries (`NU5128`, `CS1591`, `1701`) are left to the tools they belong to. NASM ignores a name it does not know. llvm-mc has no per-warning switches. MSBuild's own warnings (`ASM0013`) are silenced by `NoWarn` as any MSBuild warning is. |
+| `NoWarn`, `WarningsAsErrors`, `WarningsNotAsErrors` | .NET's | each entry shaped like a NASM warning name (lower case, hyphens: `label-orphan`, a NASM warning's MSBuild code) becomes `-w-<name>`, `-w+error=<name>` or `-w-error=<name>`, after `-w+error`, so it wins; other entries (`NU5128`, `CS1591`, `1701`) are left to the tools they belong to. NASM ignores a name it does not know. llvm-mc has no per-warning switches. MSBuild's own warnings (`ASM0013`) are silenced by `NoWarn` as any MSBuild warning is. |
 | `ImplicitUsings` | `enable` | `enable` or `true`: the platform layer in front of every source. NASM gets `-P include/asmsdk-implicit.inc` (`asmsdk.inc`, `default rel`, on Linux `.note.GNU-stack`, then `section .text` on every OS, without which NASM's COFF output leaves a label before the first section directive undefined); each `.s` is assembled through `obj/.../asm/implicit/<path>`: `.include "asmsdk-gnu-implicit.inc"`, then the source's own text behind a line marker naming the source (so diagnostics and DWARF stay on it), since llvm-mc has no pre-include; a WebAssembly source's wrapper includes `asmsdk-wasm.inc` instead. `disable` (or anything else) gives raw NASM. Code that writes the includes itself is unaffected: both headers have guards. In a `.asmproj` the .NET meaning (C# global usings) does not apply. |
 | `AsmIntermediateDirectory` | `$(IntermediateOutputPath)asm/` (`obj/<Configuration>/<tfm>/<rid>/asm/`) | objects in `obj/`, the system library stand-ins and startup code in `stubs/`, generated package files in `pack/`. |
 
@@ -211,13 +211,15 @@ deletes the image, so the next build links and checks again.
   freestanding executable, and rejected by the linker (or the SDK's image check) in
   read-only data of any other output.
 - Add `-w-<name>` to `AsmFlags` to silence another warning, for example
-  `-w-label-orphan`. The name is printed in brackets after each warning.
+  `-w-label-orphan`, or use `NoWarn`. The name is each warning's MSBuild code
+  (`warning label-orphan: …`),
+  so the command line's `-nowarn:`, `-warnaserror:` and `-warnnotaserror:` take it too.
 - The SDK's own stubs are always assembled with `-w+error`.
 
 **The assembler command lines, as run** (from the project folder, with forward-slash paths):
 
 ```text
-nasm -Xvc -f win64|elf64|macho64 [--gprefix _] [-D.rodata=.rdata] [-g -F dwarf|cv8] -w+all -w-reloc-rel-dword -w-reloc-abs-qword [-w+error] $(AsmFlags)
+nasm -Xvc -Z "<obj>/x.o.messages" -f win64|elf64|macho64 [--gprefix _] [-D.rodata=.rdata] [-g -F dwarf|cv8] -w+all -w-reloc-rel-dword -w-reloc-abs-qword [-w+error] $(AsmFlags)
      -I"<dir>/" ... -D<your symbols> ... -DDEBUG|-DRELEASE -DFREESTANDING|-DLIBC -DWINDOWS|-DLINUX|-DMACOS -DX64
      -o "<obj>/x.o" "<project>/x.asm"
 
@@ -228,7 +230,7 @@ llvm-mc --triple=<cpu>-<os> --filetype=obj [-g] $(AsmLlvmMcFlags) -I "<dir>/" ..
 `-Xvc` prints NASM's messages as `x.asm(12): error : …`, the form MSBuild recognizes, so each is an
 MSBuild error or warning with its file and line (NASM's own `x.asm:12:` form has no column, and
 MSBuild left it as plain output). `--gprefix _` is macOS's (Mach-O's underscore), and
-`-D.rodata=.rdata` Windows' (NASM's win64 output makes an unknown section name executable code). [The tools](https://asmfoundation.github.io/AsmSdk/toolchain.html#the-tools) has
+`-D.rodata=.rdata` Windows' (NASM's win64 output makes an unknown section name executable code). [The tools](toolchain.md#the-tools) has
 the triples.
 
 ## Sharing and pack properties
@@ -290,7 +292,7 @@ libraries it links.
 | Property | Default | Meaning and footguns |
 |---|---|---|
 | `AsmToolchain` | `Bundled` | `Bundled`: NASM, `llvm-mc`, `lld` (run as `-flavor gnu`, `link` or `darwin`) and `llvm-ar` from the toolchain package. `System`: the commands below, from PATH. Any other value fails with `ASM0002`. |
-| `AsmToolchainVersion` | `$(AsmFoundationDefaultToolchainVersion)`, which is `0.2.0` for SDK 0.3.0 | the toolchain package version to download. When it is empty, no download is added. 0.1.0 has no `llvm-mc` (`ASM0004`). |
+| `AsmToolchainVersion` | `$(AsmFoundationDefaultToolchainVersion)`, which is `0.2.1` for SDK 0.5.0 (`0.2.0` for 0.3.0 and 0.4.0: the same tools) | the toolchain package version to download. When it is empty, no download is added. 0.1.0 has no `llvm-mc` (`ASM0004`). |
 | `AsmHostRid` | from `NETCoreSdkRuntimeIdentifier`: `win-<arch>`, `osx-<arch>`, `linux-<arch>` or `linux-musl-<arch>` | the build machine. Distribution RIDs (`ubuntu.24.04-x64`, `alpine.3.20-x64`) become portable ones. |
 | `AsmToolchainPackageId` | `AsmFoundation.Toolchain.$(AsmHostRid)` | packages exist for `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64` and `osx-arm64`. Elsewhere the build stops with `ASM0006`. |
 | `AsmToolchainDirectory` | `<NuGetPackageRoot>/asmfoundation.toolchain.<rid>/<version>/tools/` | set it to use tools from another folder: no download happens, and the folder must hold `nasm`, `llvm-mc`, `lld` and `llvm-ar` (`.exe` on Windows). |
@@ -357,7 +359,7 @@ Read-only in practice.
 | `AsmItemType` | items returned by `GetAsmLinkInputs` | `IncludeDirectory` or `LinkInput` |
 | `ObjectFile`, `ObjectToolPath`, `SourceToolPath` | the sources selected for the RID, computed by `AsmPrepare` | `$(AsmIntermediateDirectory)obj/%(RecursiveDir)%(Filename).o` (the qualifier stays in the name: `io.linux.o`), and the absolute forward-slash paths. The assembler is handed `AssembledToolPath`: the source's path relative to the project folder (`SourceRelativeToolPath`), or that of the wrapper the SDK writes in `obj/` (`SourceWrapper`: a GNU-syntax source with `ImplicitUsings`, a WebAssembly source), so no object records the checkout folder |
 | `RuntimeIdentifiers` | a `ProjectReference` to an `.asmproj`, in a .NET project | the RIDs a portable build of the .NET project carries (passed on as `AsmRequestedRuntimeIdentifiers`) |
-| `BinariesCopyPath` | a `ProjectReference` to an `.asmproj`, or a `PackageReference` to an asm package, in a .NET project | where that library goes in the .NET project's output and publish folder: `Auto`, `Runtimes`, `AppFolder`, `RidFolders`, or a folder with an optional `{rid}` (see [Where the binaries go](https://asmfoundation.github.io/AsmSdk/interop.html#where-the-binaries-go-binariescopypath)). Wins over the project's `BinariesCopyPath` property |
+| `BinariesCopyPath` | a `ProjectReference` to an `.asmproj`, or a `PackageReference` to an asm package, in a .NET project | where that library goes in the .NET project's output and publish folder: `Auto`, `Runtimes`, `AppFolder`, `RidFolders`, or a folder with an optional `{rid}` (see [Where the binaries go](interop.md#where-the-binaries-go-binariescopypath)). Wins over the project's `BinariesCopyPath` property |
 | `PrivateAssets` | a `ProjectReference` to an `.asmproj`, in a .NET library | `all`: `dotnet pack` puts every RID's library into the .NET package (`runtimes/<rid>/native/`) instead of depending on the asm package, and the reference does not flow to referencing projects |
 | `AsmRuntimeFile`, `AsmRuntimeSymbols` | a shared link input from `GetAsmLinkInputs` or a package's props | the file a program loads at run time (on Windows the DLL behind the import library it links) and its PDB: what the program copies next to it |
 | `AsmBundlePath`, `AsmProgramName` | a program's files, from `GetAsmLinkInputs` (`AsmItemType` `Program`), `GetAsmNativeRuntimeAssets` (`AsmKind` `Program`) or a package's `AsmReferencedProgram` items | each file's path relative to the program, which a consumer keeps under the folder it puts the program in, and the program's file name |
@@ -367,8 +369,9 @@ Read-only in practice.
 | Property | Default | Meaning and footguns |
 |---|---|---|
 | `BinariesCopyPath` | `Auto`: `runtimes/<rid>/native/` in a portable build, the app folder in a RID-specific one | where every asm library of the project goes (its asm references, the asm libraries its .NET references bring, and asm packages), unless a reference says otherwise. A folder without `{rid}` in a build of several RIDs of one OS stops with `ASM0044`. Not passed to the asm projects: they build the same files whatever it says |
-| `AsmGenerateNativeLibraryLoader` | `true` | `false`: no generated fallback loader (`obj/.../AsmNativeLibraryLoader.g.cs`). Then a NativeAOT program finds a library outside its own folder only through a resolver of yours |
-| `AsmGenerateBindings` | `true` | `false`: no C# bindings at all, neither the written baselines (a project reference's or a package's) nor the generator. For a project with imports of its own |
+| `AsmGenerateNativeLibraryLoader` | `true` | `false`: no generated loader (`obj/.../AsmNativeLibraryLoader.g.cs`). Then a NativeAOT program finds a library outside its own folder only through a resolver of yours, an AnyCPU .NET Framework app none at all, and no exception names the builds when none fits |
+| `AsmGenerateModuleInitializerAttribute` | `true` | .NET Framework only: `false` leaves `ModuleInitializerAttribute` out of the generated loader, for a project that defines it itself (a polyfill package); otherwise the two collide (`CS0101`) |
+| `AsmGenerateBindings` | `true` | `false`: no bindings at all, C# or F#, neither the written baselines (a project reference's or a package's) nor the generator. For a project with imports of its own |
 | `AsmBindingsNesting`, `AsmBindingsSpanOverloads`, `AsmBindingsVisibility`, `AsmBindingsClassKind`, `AsmBindingsVirtual`, `AsmBindingsSealed`, `AsmDefaultBindings` | `Files`, `true`, `Internal`, `Static`, `false`, `false`, `true` | how every library's [baseline](interop.md#generated-bindings) is laid out and declared, below an `AsmBindings` item and below the code's `[assembly: AsmLibrary(Default...)]`. A value that is no option's, or options C# cannot follow together (`ProtectedInternal`, `Virtual` or `Sealed` with `Static`; `Virtual` with `Sealed`), is `ASM0146`. Not passed to the asm projects. An environment variable of the same name is read as the property |
 
 **Items in a referencing .NET project:**
@@ -385,9 +388,10 @@ Read-only in practice.
 | `_AsmCheckRuntimeIdentifiers` | before the RID outer build dispatches, and before an inner build prepares | raises `ASM0010`, `ASM0011` and `ASM0012`; a project with no RID builds the build machine's RID, and `ASM0013` warns a publish or pack (on a machine that is none of the eight, a solution build builds nothing for it, with a message) |
 | `_AsmBuildEachRuntimeIdentifier` | the RID outer build's `Build` | builds the project once per RID, with `RuntimeIdentifier` as a global property |
 | `_AsmCleanEachRuntimeIdentifier` | after `Clean`, in the outer build of each framework | cleans each RID's inner build |
+| `_AsmGetEachRuntimeIdentifiersPublishItems` | the RID outer build's `PublishItemsOutputGroup` | asks each RID's build for its own group (`_AsmGetRuntimeIdentifierPublishItems`, with the folder `dotnet publish` gives that RID) and lists every item under its RID's folder: `TargetPath` `linux-x64/libadd.so`, `OutputPath` `<PublishDir>linux-x64/libadd.so`, where `dotnet publish` of the outer build copies it. Before 0.5.0, the outer build's group was empty |
 | `_AsmResolveToolchain` | before `AsmPrepare` | locates the tools, raises `ASM0001`, `ASM0002` and `ASM0005`, and runs `chmod +x` on the bundled tools on Linux and macOS (NuGet drops the execute bit) |
 | `AsmPrepare` | before assembling, linking and packing | selects the sources of the RID (`AsmSelectSources`: `ASM0020` to `ASM0024`), computes object paths, the ordered include directories, dependencies, defines, link inputs, and the `ExportsFile` and `LinkerArg` arguments; depends on `_AsmResolveProjectReferences` |
-| `AsmAssemble` | once per out-of-date source (target batching) | NASM or llvm-mc (`ASM0004` without llvm-mc). Inputs: the source, every dependency `.inc`, the project file, the SDK's targets and `assemble-options.txt`. Output: the object. A failed run deletes the object and raises `ASM0007` (after `ASM0019` when llvm-mc's WebAssembly object writer stopped) |
+| `AsmAssemble` | once per out-of-date source (target batching) | NASM or llvm-mc (`ASM0004` without llvm-mc). Inputs: the source, every dependency `.inc`, the project file, the SDK's targets and `assemble-options.txt`. Output: the object. NASM's messages are logged by `AsmLogNasmMessages`, llvm-mc's by `AsmLogLlvmMcMessages`, which gives each warning a stable code ([Projects](projects.md#warnings-and-diagnostics)) and applies `NoWarn`, `WarningsAsErrors`, `WarningsNotAsErrors` and `TreatWarningsAsErrors` to it. A failed run deletes the object and raises `ASM0007` (after `ASM0019` when llvm-mc's WebAssembly object writer stopped); an llvm-mc warning made an error deletes it too, without `ASM0007` (llvm-mc itself succeeded) |
 | `_AsmReadStructs` | before `AsmAssemble` and the wrappers, every build, not for WebAssembly | reads the `STRUCT` lines of each source and of the files it includes (`AsmReadStructs`), lays each struct out as C does on the RID, and writes the source's constants to `obj/.../asm/structs/<path>.inc`: `%assign` lines for NASM, passed as a second pre-include (`-P`), `.set` lines for llvm-mc, which the source's wrapper includes (a GNU source with a `STRUCT` gets a wrapper even with `ImplicitUsings` off). A file is rewritten only when its text changes, and the files are inputs of `AsmAssemble`. `ASM0130` and `ASM0136` at the line |
 | `_AsmWriteSourceWrappers` | before `AsmAssemble`, with `ImplicitUsings`, always for WebAssembly, and for a GNU source with `STRUCT` lines | writes `obj/.../asm/implicit/<path>.s` for each GNU-syntax source of the RID that needs one (`AsmWriteSourceWrappers`): a WebAssembly build's defines as labels (`ASM0018`), the `ImplicitUsings` include, the source's `STRUCT` constants, then the source's own text behind a line marker with its full path, so diagnostics and DWARF name the source and its lines; only when its text changes (`ASM0026` when a source cannot be read) |
 | `_AsmWriteAssembleOptions` | before `AsmAssemble` | writes both assemblers' options (formats, warnings, defines, include folders, `ImplicitUsings`, `AsmFlags`, `AsmLlvmMcFlags`) to `obj/.../asm/assemble-options.txt`, only when they change: an input of `AsmAssemble`, so an option set in `Directory.Build.props` or on the command line assembles again, as `CoreCompileInputs.cache` does for C# |
@@ -405,7 +409,7 @@ Read-only in practice.
 | `GetAsmLinkInputs` | called by referencing `.asmproj` projects | returns the public include directories, then the static library, else the shared one (a DLL's import library), else (for `Objects`) the objects' absolute paths |
 | `_AsmResolveProjectReferences` | in the referencing project | calls `GetAsmLinkInputs` on each referenced `.asmproj`, for this build's RID and the target framework NuGet chose; references to other project types are left alone |
 | `_AsmSkipAsmReferencesInRidOuterBuild` | in the RID outer build | keeps the outer build from building its asm references with no RID: each inner build resolves them for its own |
-| `GetAsmRuntimeIdentifiers`, `GetAsmConsumerInfo` | called by the consumer targets | the project's own RID list; its output kind, RIDs and import name (`AssemblyName`), asked without a RID |
+| `GetAsmConsumerInfo` | called by the consumer targets | the project's output kind, its own RID list and its import name (`AssemblyName`), asked without a RID (`GetAsmRuntimeIdentifiers`, which returned the RID list alone, is gone since 0.5.0) |
 | `GetAsmNativeRuntimeAssets` | called by the consumer targets and the copy targets | each RID's shared library (and PDB) with `runtimes/<rid>/native/` as its default relative path, its RID, project, library name and version, and import name |
 | `GetCopyToOutputDirectoryItems`, `GetCopyToPublishDirectoryItems` | called by a referencing project's common copy targets, when that project does not deliver the files itself (the consumer targets below mark asm references `Private="false"` and deliver them laid out) | the shared library: flat in a RID-specific build, under `runtimes/<rid>/native/` in a portable one |
 | `_AsmComputePackLayout`, `_AsmGetRidPackContent`, `_AsmPackNativeContent` | `dotnet pack`, once per target framework (`TargetsForTfmSpecificContentInPackage`) | the package paths per RID, the consumer props, the .NET consumer targets of a package with a shared library (`AsmWritePackageConsumerTargets`), the `_._` marker; maps include files, sources, libraries, props and targets into the package |
@@ -415,32 +419,44 @@ Read-only in practice.
 
 | Target | Runs | Notes |
 |---|---|---|
-| `_AsmConfigureAsmProjectReferences` | after `_GetProjectReferenceTargetFrameworkProperties` | per asm reference: drops a non-shared-library reference with a message (a `StaticLibrary` reference in a `PublishAot` build for one RID is kept, built for that RID and linked, see `_AsmLinkStaticLibrariesIntoNativeAot`; an optional asm project without a serving RID is dropped with `ASM0049`); a RID-specific build gets the RID that serves it best (`AsmSelectRuntimeIdentifier`, `ASM0040`, `ASM0041`); a portable build passes the reference's `RuntimeIdentifiers` metadata on; the app's publish properties (`SelfContained`, `PublishAot`, …), output folder (`OutputPath`, `OutDir`) and its own `BinariesCopyPath` and `AsmGenerateNativeLibraryLoader` are not passed; marks the reference `Private="false"`, so the common copy targets leave its files to `_AsmAddNativeCopyItems` (a `Private="false"` the project wrote itself is kept as `AsmCopyLocal`, and still means no copies); records each library and its `BinariesCopyPath` metadata |
+| `_AsmConfigureAsmProjectReferences` | after `_GetProjectReferenceTargetFrameworkProperties` | per asm reference: drops a non-shared-library reference with a message (a `StaticLibrary` reference in a `PublishAot` build for one RID is kept, built for that RID and linked, see `_AsmLinkStaticLibrariesIntoNativeAot`; an optional asm project without a serving RID is dropped with `ASM0049`); a RID-specific build gets the RID that serves it best (`AsmSelectRuntimeIdentifier`, `ASM0040`, `ASM0041`), and so does a .NET Framework program without a `RuntimeIdentifier` whose `PlatformTarget` names a CPU (`x64` serves `win-x64`, `ARM64` `win-arm64`, `x86` and `ARM` `win-x86` and `win-arm`), on every build machine, while .NET's own build stays RID-less; a portable build passes the reference's `RuntimeIdentifiers` metadata on; the app's publish properties (`SelfContained`, `PublishAot`, …), output folder (`OutputPath`, `OutDir`) and its own `BinariesCopyPath` and `AsmGenerateNativeLibraryLoader` are not passed; marks the reference `Private="false"`, so the common copy targets leave its files to `_AsmAddNativeCopyItems` (a `Private="false"` the project wrote itself is kept as `AsmCopyLocal`, and still means no copies); records each library and its `BinariesCopyPath` metadata |
 | `_AsmResolveNativeLayouts` | before `CoreCompile` and the copies | the folder of each asm library (`AsmResolveNativeLayouts`): the reference's `BinariesCopyPath`, then the property, then what the .NET references report (`GetAsmNativeLibraries`), then `Auto` (`ASM0043`, `ASM0046`) |
 | `_AsmAddBindings` | after `ResolveProjectReferences`, in a C# project for .NET 7 or later | asks each asm library reference (not a program: it is started, never loaded) for its API file (`GetAsmApiFile`). Without the switch, `AsmWriteBindings` writes each library's baseline (`obj/.../AsmBindings/<Namespace>.g.cs`) as a `Compile` item; with it, each API file becomes an `AdditionalFiles` item (`AsmApiFile="true"`, the library's `AsmBindings` item as `AsmBindings*` metadata) and this SDK's generator (`bindings/netstandard2.0/AsmFoundation.Sdk.Bindings.dll`) a candidate. Sets `AllowUnsafeBlocks=true`, adds each library as an `_AsmBindingsLibrary` item; off with `AsmGenerateBindings=false` |
+| `_AsmBindingsUnavailable` | after `ResolveProjectReferences`, in a C# project below .NET 7 | where the project's C# files name a referenced library's bindings namespace (its first part, as a whole word), asks the references for their API files, and `AsmWriteBindings` (no sources) gives each library's `Namespace`; the API files become `AdditionalFiles` marked `AsmBindingsUnavailable` (the project's `TargetFramework`) and `AsmBindingsOrigin` (the referenced project), and this SDK's generator assembly a candidate, whose `UnavailableBindingsAnalyzer` reports `ASM0151` at each bindings name that binds to nothing; off with `AsmGenerateBindings=false` |
+| `_AsmAddFSharpBindings` | after `ResolveProjectReferences`, in an F# project for .NET 7 or later | the F# twin of `_AsmAddBindings`: asks the same references for their API files, and `AsmWriteBindings` (`Language="F#"`) writes each library's baseline (`obj/.../AsmBindings/<Namespace>.g.fs`) as a `CompileBefore` item, before the project's own files (F# compiles in order). No generator; `ASM0150` for the two settings F# cannot follow |
 | `_AsmBindingsSwitch`, `_AsmCheckBindingsItems`, `_AsmPickBindingsGenerator` | the first when a bindings target asks; the others before `CoreCompile` | the bindings' shared targets, in the SDK's consumer targets and, word for word, in every asm package with bindings: MSBuild keeps the last definition imported, so their names and meanings never change. The switch (`_AsmBindingsGenerate=true` when a `Compile` item says `AsmLibrary`), `ASM0140` for an `AsmBindings` item that names no `_AsmBindingsLibrary`, and the newest `_AsmBindingsGeneratorCandidate` (by its `Version`) as the one `Analyzer` |
-| `_AsmPackageBindingsTokens_<id>`, `_AsmPackageBindings_<id>` (in an asm package's targets) | before and after the .NET SDK's `RunProduceContentAssets` | the package's own: the tokens of its baseline from the consumer's settings (checked, `ASM0146`), and, with the switch, its baseline out of the compilation, its API file and generator in |
+| `_AsmPackageBindingsTokens_<id>`, `_AsmPackageBindings_<id>`, `_AsmPackageFSharpBindings_<id>` (in an asm package's targets) | before and after the .NET SDK's `RunProduceContentAssets` | the package's own: the tokens of its baseline from the consumer's settings (checked, `ASM0146`; for an F# consumer also the layout's symbols in `DefineConstants`, and `ASM0150`), and, with the switch, its baseline out of the compilation, its API file and generator in. The F# one moves the F# baseline to `CompileBefore` (NuGet appends it after the project's files), or takes it out when `AsmGenerateBindings` is `false` |
 | `_AsmLinkStaticLibrariesIntoNativeAot` | after `ResolveProjectReferences` | a `PublishAot` build for one RID: asks each kept `StaticLibrary` reference for its `GetAsmLinkInputs` (from the build that just ran) and adds its archive as a `NativeLibrary` item; its `DirectPInvoke` item (the library's `AssemblyName`) was added with the reference |
 | `_AsmCheckWasmNativeBuild` | after `_AsmConfigureAsmProjectReferences`, in a .NET WebAssembly app with asm references to link | `ASM0054` when .NET's native WebAssembly build is off for the app's .NET version (`UsingBrowserRuntimeWorkload`, `UsingWasiRuntimeWorkload`), before anything is built; the message names the workload, or the SDK, that turns it on. A package of a wasm library makes the same check from its props |
 | `_AsmWarnWasmBuildInterprets` | after `_AsmConfigureAsmProjectReferences`, in a build (not a publish) of a .NET browser app with asm references to link | `ASM0055` (a warning, once per build) when `RunAOTCompilation` is `true` and `RunAOTCompilationAfterBuild` is not: .NET compiles ahead of time only in a publish, so the build interprets the C#. A package of a wasm library makes the same check from its props, and whichever runs first says it |
 | `_AsmAddWasmNativeFileReferences` | before `_InitializeCommonProperties`, the first step of .NET's WebAssembly build | a .NET WebAssembly app: asks each linked asm reference for its `GetAsmLinkInputs` (the archive, or the objects) and adds them as `NativeFileReference` items (`ScanForPInvokes="false"`), with the reference's `AssemblyName` as a P/Invoke module (`_WasmPInvokeModules`) |
 | `GetAsmNativeLibraries`, `GetAsmNativeAssets` | called by a referencing .NET project | the asm libraries this project deploys with its explicit choices; the asm files it knows (its asm references' and, recursively, its .NET references'), matched by full path because the .NET SDK drops custom metadata from the copy items |
 | `_AsmCollectKnownNativeAssets`, `_AsmComputeDeployedNativeAssets` | after the references are built | the asm files this project may receive, and where each goes (`AsmLayOutNativeAssets`: in a RID-specific build only the best-serving RID's, `ASM0044` for two files on one path). Nothing for a .NET WebAssembly app, which links its asm code and deploys no native file |
-| `_AsmAddNativeAssetsToBuildDepsFile`, `_AsmAddNativeAssetsToPublishDepsFile` | after the `deps.json` is generated, for build and publish | add each library as a project library, so the .NET host finds the right one: `runtimeTargets` in a portable app, `native` assets in a RID-specific one, each with `localPath` (`ASM0042` if the file cannot be read) |
+| `_AsmAddNativeAssetsToBuildDepsFile`, `_AsmAddNativeAssetsToPublishDepsFile` | after the `deps.json` is generated, for build and publish (the publish one when publish writes its own: trimmed, self-contained single-file, a runtime store; it edits the file in `obj/` that publish copies or bundles) | add each library as a project library, so the .NET host finds the right one: `runtimeTargets` in a portable app, `native` assets in a RID-specific one, each with `localPath` (`ASM0042` if the file cannot be read) |
 | `_AsmComputeDeliveredNativeAssets` | with the copy and publish lists | the files of this project's own asm references, each at its `BinariesCopyPath` place (`AsmLayOutNativeAssets`); a RID-specific build keeps only the best-serving RID's |
 | `_AsmAddNativeCopyItems`, `_AsmAddNativePublishItems` | before `GetCopyToOutputDirectoryItems`, before `GetCopyToPublishDirectoryItems` | put those files into the copy and publish lists before the two targets compose what they hand a referencing project, so it receives them laid out, even a project without these targets (an app that gets a .NET library whose asm reference is `PrivateAssets="all"`); the publish items carry `ExcludeFromSingleFile="true"`, which keeps them beside a single-file bundle where nothing marks them `AssetType=native` |
 | `_AsmLayOutNativeCopies` | after `GetCopyToOutputDirectoryItems` | every asm file of the copy lists, whichever way it came (its own references, or a RID-agnostic class library that hands every RID's copy on), once, at its `BinariesCopyPath` place; a RID-specific build keeps only its RID's. Shapes this project's own output: what it hands on was fixed before |
 | `_AsmLayOutNativePublishFiles` | after `ComputeResolvedFilesToPublishList` | the same for publish, and `AssetType=native` on each asm library (clearing the delivery's `ExcludeFromSingleFile`), which the .NET SDK's single-file step decides by (beside the bundle, or inside it with `IncludeNativeLibrariesForSelfExtract`) |
-| `_AsmGenerateNativeLibraryLoader` | before `CoreCompile`, C# for .NET 5 or later | writes `obj/.../AsmNativeLibraryLoader.g.cs` (`AsmWriteNativeLibraryLoader`, `ASM0045`) when a library goes anywhere but the app folder, unless `AsmGenerateNativeLibraryLoader=false` |
+| `_AsmGenerateNativeLibraryLoader` | before `CoreCompile`, C# for .NET 5 or later and .NET Framework | writes `obj/.../AsmNativeLibraryLoader.g.cs` (`AsmWriteNativeLibraryLoader`, `ASM0045`) when a library goes anywhere but the app folder, unless `AsmGenerateNativeLibraryLoader=false`: the fallback resolver for .NET, the up-front loader for .NET Framework, which needs C# 9 (`ASM0058`) |
 | `_AsmEmbedNativeAssetsInPackage` | `dotnet pack` of a .NET library (`TargetsForTfmSpecificContentInPackage`) | for each asm reference with `PrivateAssets="all"`: every RID's library under `runtimes/<rid>/native/` of the package, and `buildTransitive/<tfm>/<id>.targets` for its consumers |
 
 **In a .NET project that references a package with asm libraries**
 (`buildTransitive/<tfm>/<id>.targets` of the package, plain MSBuild, every name suffixed with
 the package id): `_AsmPackageLayout_<id>` reads `BinariesCopyPath` from the `PackageReference`
 or the property (`ASM0043`); `_AsmPackageBinariesCopyPath_<id>` moves the package's native
-items after `ResolvePackageAssets` (`ASM0044`), and the .NET SDK writes the new `localPath`
-into `deps.json` itself; `_AsmPackageNativeLoader_<id>` writes the package's fallback loader
-for a C# project.
+items after `ResolvePackageAssets` (`ASM0044`), and the .NET 11 SDK writes the new `localPath`
+into `deps.json` itself; on the .NET 10 SDKs, which leave it out, `_AsmPackageBuildDepsLocalPaths_<id>`
+and `_AsmPackagePublishDepsLocalPaths_<id>` write it after `GenerateBuildDependencyFile` and
+`GeneratePublishDependencyFile`, through the package's own inline task (`RoslynCodeTaskFactory`,
+compiled only where it runs); `_AsmPackageNativeLoader_<id>` writes the package's fallback loader
+for a C# project. In `dotnet pack` of a .NET library that takes the package with
+`PrivateAssets="all"`, `_AsmPackageEmbed_<id>` (in `TargetsForTfmSpecificContentInPackage`)
+packs the package's native files into the library's package at their paths in the asm package,
+for the first target framework whose reference is private (it asks the earlier ones'
+`_AsmPackageEmbedsHere_<id>`; the same file twice is NU5118). For a package
+with bindings, in a C# project below .NET 7, `_AsmPackageBindingsUnavailable_<id>` adds the API
+file marked unavailable and the package's generator assembly where the project's C# files name
+the bindings' namespace, for `ASM0151`. A package packed by 0.4.0 has neither target.
 
 **In a .NET browser app's build:** the consumer targets set
 `WasmDebugLevel` when the app sets none, `0` in Release and `-1` in Debug, so that a Release
@@ -449,7 +465,7 @@ publish keep .NET's value. A package of a `browser-wasm` library sets the same f
 in `_AsmWasmDebugLevel_<id>` (before `PrepareForBuild`: props come before the app's project
 body, where its `RuntimeIdentifier` is not known yet), next to `_AsmWarnWasmBuildInterprets_<id>`
 (`ASM0055`) and `_AsmCheckWasmNativeBuild_<id>` (`ASM0054`). See
-[WebAssembly](webassembly.md#in-a-net-webassembly-app).
+[WebAssembly](webassembly.md#a-net-webassembly-app).
 
 ## Files the build writes
 
@@ -482,6 +498,7 @@ by `dotnet clean` only if you add it to `FileWrites` too.
 | `ASM0005` | `AsmToolchain=System` without `AsmLinkerCommand`, for a Windows or macOS RID, or for a linked Linux RID of another architecture than the build machine's: the default `ld` links the machine's own ELF only. | `AsmLinkerCommand` `lld-link`, `ld64.lld` or `ld.lld` (or a cross `ld`). |
 | `ASM0006` | No toolchain package for this build machine (Intel Mac, musl). | `AsmToolchain=System`, `AsmToolchainDirectory`, or `AsmHostRid`. |
 | `ASM0007` | The assembler failed on a source; its object was deleted. | Read the assembler's line above it. |
+| `ASM0008` (warning) | NASM's messages for a source (`-Z`, beside its object) could not be read. NASM's exit code still decides whether the source assembled. | Check the `obj/` folder: a locked or unreadable file. |
 | `ASM0010` | No RID to build: none listed, none asked for, no `-r`, on a build machine that is none of the eight RIDs (elsewhere its RID is the default). | `RuntimeIdentifiers`, a `ProjectReference`'s `RuntimeIdentifiers`, or `-r`. |
 | `ASM0011` | A RID outside the ten (the eight native ones, `browser-wasm` and `wasi-wasm`). | One of those. |
 | `ASM0012` | A RID asked for that the project does not list. | Add it, if the code supports it. |
@@ -490,7 +507,7 @@ by `dotnet clean` only if you add it to `FileWrites` too.
 | `ASM0016` | A `libc` module or WASI program for `browser-wasm` or `wasi-wasm`: the bundled wasm-ld links no C library. | `freestanding`; or a `StaticLibrary`, which a .NET WebAssembly app links with its own C library. |
 | `ASM0017` | A program (`Exe`) for `browser-wasm`, which starts no programs. | A `Library` for the browser, or the program for `wasi-wasm`. |
 | `ASM0018` | A WebAssembly build got a define with a value (`NAME=3`), or one that is no symbol name: wasm sources receive defines as labels, which have no value. | Define the name alone. |
-| `ASM0019` | llvm-mc's WebAssembly object writer stopped on a source ("LLVM ERROR: ..."): something a wasm object cannot hold. | Usually a `.set`/`.equ` constant, a data label without `ENDDATA`, or two functions in one section; see [WebAssembly](webassembly.md#footguns). |
+| `ASM0019` | llvm-mc's WebAssembly object writer stopped on a source ("LLVM ERROR: ..."): something a wasm object cannot hold. | Usually a `.set`/`.equ` constant, a data label without `ENDDATA`, or two functions in one section; see [WebAssembly](webassembly.md#footguns-verified). |
 | `ASM0020` | Two files of one name apply equally to a RID. | Keep one, or qualify one more narrowly. |
 | `ASM0021` | A `.asm` file qualified for ARM64 only, or for WebAssembly only. | ARM64 code goes in `.s` files, WebAssembly in `.s` files qualified `wasm`. |
 | `ASM0022` | The source selection was asked for an unknown RID. | An internal check: report it. |
@@ -512,8 +529,11 @@ by `dotnet clean` only if you add it to `FileWrites` too.
 | `ASM0051` | A program to pack keeps libraries in a subfolder, which NuGet would flatten. | Keep them next to the program. |
 | `ASM0052` | A .NET tool's settings file cannot be written. | Check the `obj/` folder's permissions. |
 | `ASM0053` | `PackAsTool` on a project that is not a program, or that has several target frameworks. | `OutputType=Exe`, one `TargetFramework`. |
+| `ASM0056` | `dotnet pack -r <rid>` of a .NET tool with `-p:PackageId=<id>` on the command line: that RID's package must be named `<id>.<rid>`, and a global property cannot be renamed. | `<PackageId>` in the project, or pack without `-r`: the top-level pack passes each RID package its id. |
 | `ASM0054` | A .NET WebAssembly app links asm projects or an asm package, and .NET's native WebAssembly build is off for the app's .NET version, so the app would build without the asm code. | The workload the message names. On a later SDK: `wasm-tools-net10` for a `Microsoft.NET.Sdk.WebAssembly` app, the SDK of the app's own .NET (`global.json`) for a `Microsoft.NET.Sdk` browser app or a WASI app. |
 | `ASM0055` (warning) | A build of a .NET browser app that links asm code sets `RunAOTCompilation`, which .NET acts on only when it publishes: the build interprets the C#. | Time a `dotnet publish`; `<NoWarn>$(NoWarn);ASM0055</NoWarn>` when the property is there for the publishes. |
+| `ASM0057` | `dotnet pack --no-build` before a build of the same configuration: a RID's files to pack are missing (the message names them). | Build first (`dotnet build -c <Configuration>`), or pack without `--no-build`. |
+| `ASM0058` | A .NET Framework project without a RID compiles C# below 9, and the loader that picks its asm libraries' build for the process is a module initializer, which needs C# 9. Without a RID: an AnyCPU program, or a library (a `PlatformTarget` names a RID for a program only: x64, x86, ARM64 or ARM, on every build machine). The message says which the project is. | `<LangVersion>latest</LangVersion>` (or 9.0 or later), or one RID: `<RuntimeIdentifier>win-x64</RuntimeIdentifier>` or `win-arm64` (a program's `<PlatformTarget>x64</PlatformTarget>` or `ARM64` names it too). |
 | `ASM0060` | A package has no build for the consuming asm project's RID. | Build for a RID the message lists, or use a package packed for yours. |
 | `ASM0061` | The consumer props or targets of a package cannot be written. | Check the `obj/` folder's permissions. |
 | `ASM0070` | A C library stand-in cannot be written. | Check the `obj/` folder's permissions; report it otherwise. |
@@ -524,6 +544,7 @@ by `dotnet clean` only if you add it to `FileWrites` too.
 | `ASM0091` | No build of the program runs here: not natively, not under emulation, not through WSL or Docker. The message lists what it tried. | Build a RID this machine runs, install WSL, or start Docker. |
 | `ASM0092` | `dotnet run --no-build` before a build. | Build first. |
 | `ASM0093` | `AsmRunIn` is not `Auto`, `Host`, `Wasi`, `Wsl` or `Docker`. | One of those. |
+| `ASM0094` (warning) | `dotnet run` could not write the launcher that hands a launch profile's arguments to wasmtime, WSL or Docker (`obj/.../asm-run/`); the program runs without them. | Make the `obj/` folder writable. |
 | `ASM0100` to `ASM0107` | A setting of AsmFoundation.Sdk 0.1.0 that 0.2.0 replaced. Each error names its replacement: `AsmLibraryName` → `AssemblyName`, `AsmRuntime` → `TargetFramework`, `AsmDefineConstants` and `AsmDefine` items → `DefineConstants`, `AsmDebugInfo` → `DebugSymbols`, `AsmEntryPoint` → `StartupObject`, `AsmLinkFlags` → `LinkerArg` items and `ExportsFile`, `AsmOutputKind` → `OutputType`. | Make the change the error names. One build lists every removed setting. |
 | `ASM0108` | The summary that stops the build after `ASM0100` to `ASM0107` (and `ASM0109`). | Fix those. |
 | `ASM0110`, `ASM0111`, `ASM0112` | `AsmSource` items, `AsmInclude` items and `EnableDefaultAsmItems`, replaced after 0.3.0 by .NET's `Compile` items, `None` items (each `None` item ending in `.inc` is a dependency of every source; other extra inputs are `CustomAdditionalCompileInputs`) and `EnableDefaultCompileItems`. Each error shows the new line. | Make the change the error shows. |
@@ -543,13 +564,15 @@ by `dotnet clean` only if you add it to `FileWrites` too.
 | `ASM0146` (the bindings) | A shaping value that is no option's (`AsmBindingsVisibility=Publik`), options C# cannot follow together (`ProtectedInternal`, `Virtual` or `Sealed` with `Static` classes; `Virtual` with `Sealed`), a `Default*` option on a class, `DefaultNamespace` on the global attribute, or a namespace C# cannot have. Checked by the generator, the SDK's task, or an asm package's targets, in the same words. | Use a value the message lists; set `ClassKind` to `Instance`; move `Default*` options to an assembly attribute, `DefaultNamespace` to the library's. |
 | `ASM0147` (the bindings generator; warning) | The C# project compiles with a language version below 11, which the bindings need (`scoped`, function pointers): nothing is generated. | `<LangVersion>11</LangVersion>` or later, or `AsmGenerateBindings=false`. |
 | `ASM0149` (`dotnet pack`; warning) | The project ships its own `include/<AssemblyName>.h`, so the package carries it, and the SDK wrote no C header from the `PROTO` and `STRUCT` lines. | Rename one of them, or set `AsmGenerateCHeader` to `false` to keep yours without the warning. |
-| `ASM0148` (`dotnet pack` of an asm library; warning) | In one layout of the baseline the package carries, two names would meet (a class and a struct, a class and a namespace, two fields). The package is packed; a consumer that chooses that layout gets `ASM0143` as an `#error`. | Rename the file, folder or struct, so that every layout compiles. |
+| `ASM0148` (`dotnet pack` of an asm library; warning) | In one layout of the baseline the package carries, two names would meet (a class and a struct, a class and a namespace, two fields). The package is packed; a consumer that chooses that layout gets `ASM0143` as an `#error` (an F# consumer, F#'s own duplicate-name error: F# has no `#error`). | Rename the file, folder or struct, so that every layout compiles. |
+| `ASM0150` (the F# bindings; warning) | An F# project's bindings cannot follow a setting: `Visibility` `ProtectedInternal` (F# has no protected access, so the bindings are public), or `SpanOverloads` set to `true` (F# gets no span overloads). | Use `Public` or `Internal`; pin a span with `fixed` and pass the pointer and its length. |
+| `ASM0151` (the bindings analyzer; at the name, beside the compiler's `CS0103`, `CS0246` or `CS0400`) | A C# project below .NET 7 (`netstandard2.0`, .NET Framework, `net6.0`) names the C# bindings of an asm library it references (as a package or a project): it gets none, because they need .NET 7 (their string wrappers use `Utf8StringMarshaller`). Only a name that binds to nothing is reported, so a project that declares the import itself builds as before. | Target .NET 7 or later (`net8.0`), or declare the functions yourself with `[DllImport("library")]` (see [Calling assembly from .NET, Python and C](interop.md)). |
 | `ASM0109` | An `AsmLinkLibrary` item, renamed `NativeLibrary` (NativeAOT's name) after 0.3.0. In the project, the error shows the new line; added by a package's props (a package packed by 0.3.0), it names the package. | `<NativeLibrary Include="..." />`; pack the named package again with this SDK. |
 | `NU1201` | A project references an `.asmproj` whose target frameworks it cannot use: a `freestanding` project and a `libc`-only reference. | Make the reference target `freestanding` too (or both), or make this project `libc`. |
 | `NU1202` | The same for a package. | The same, for the package's project. |
-| `MSB3073 … exited with code 1` | The linker, or a stand-in's tool, failed. | Read the line above it. Add `<AsmFlags>-Xvc</AsmFlags>` so NASM's messages become MSBuild errors with file and line. |
+| `MSB3073 … exited with code 1` | The linker, or a stand-in's tool, failed. | Read the line above it. (NASM's own failures are its errors at their lines, then `ASM0007`.) |
 | `MSB4236` / SDK not found | `global.json` or `nuget.config` does not lead to `AsmFoundation.Sdk`. | Check `msbuild-sdks` and the feeds (see [The toolchain](toolchain.md)). |
 | `MSB4025 … ProjectType '' not found` | `.slnx` entry without a type. | Add `Type="13B669BE-BB05-4DDF-9536-439F39A36129"` (`dotnet sln add` writes it). |
 
-[Troubleshooting](https://asmfoundation.github.io/AsmSdk/troubleshooting.html) has the full messages, and the NASM and linker
+[Troubleshooting](troubleshooting.md) has the full messages, and the NASM and linker
 errors.

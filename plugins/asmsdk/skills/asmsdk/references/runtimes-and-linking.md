@@ -1,4 +1,4 @@
-# Runtimes and linking: AsmFoundation.Sdk 0.4.0
+# Runtimes and linking: AsmFoundation.Sdk 0.5.0
 
 This file covers how each kind of output is linked on each OS, how a program reaches its C
 library without the target's sysroot or SDK, and the link options that matter in production.
@@ -245,8 +245,8 @@ any build machine, without the target's sysroot or SDK.
 
 | Platform | Symbol list | What the SDK writes |
 |---|---|---|
-| Linux (glibc, musl) | `linux.symbols`: 292 functions and 4 data objects (`stdin`, `stdout`, `stderr`, `environ`) | a stub shared library named `libc.so.6`, `libc.musl-x86_64.so.1` or `libc.musl-aarch64.so.1`, assembled with NASM (x64) or llvm-mc (ARM64), and `libasmsdk_nonshared.a` |
-| macOS | `macos.symbols`: 257 functions (with `dyld_stub_binder`) and 4 data objects | `libSystem.tbd`, a text stub with the install name `/usr/lib/libSystem.B.dylib`, the format of Apple's own SDK stubs |
+| Linux (glibc, musl) | `linux.symbols`: 321 functions and 4 data objects (`stdin`, `stdout`, `stderr`, `environ`) | a stub shared library named `libc.so.6`, `libc.musl-x86_64.so.1` or `libc.musl-aarch64.so.1`, assembled with NASM (x64) or llvm-mc (ARM64), and `libasmsdk_nonshared.a` |
+| macOS | `macos.symbols`: 281 functions (with `dyld_stub_binder`) and 4 data objects | `libSystem.tbd`, a text stub with the install name `/usr/lib/libSystem.B.dylib`, the format of Apple's own SDK stubs |
 | Windows | `ucrtbase.symbols`: the 2,484 C exports of `ucrtbase.dll` | `ucrtbase.lib`, an import library, and `asmsdk_winstdio.lib` |
 | Windows, every output | `kernel32.symbols`: the 1,693 exports of `kernel32.dll` | `kernel32.lib`, an import library |
 
@@ -370,7 +370,7 @@ item differs per build machine:
 </ItemGroup>
 ```
 
-Check the result with [`inspect_output.py`](https://asmfoundation.github.io/AsmSdk/scripts/inspect_output.py), which reports `RUNPATH: $ORIGIN`.
+Check the result with [`inspect_output.py`](../scripts/inspect_output.py), which reports `RUNPATH: $ORIGIN`.
 
 **A shared library that links another shared library** (a `ProjectReference` to a plain
 `Library`, or a package with `AsmPackageLinkKind=Shared`) depends on it by name:

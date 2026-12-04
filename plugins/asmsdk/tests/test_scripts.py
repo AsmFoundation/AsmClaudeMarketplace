@@ -134,6 +134,23 @@ PORTABLE_FN = ('default rel\n%include "asmsdk.inc"\nsection .text\nFUNCTION {n}\
                "%ifdef LINUX\n" + NOTE + "%endif\n")
 
 
+def netproj(tfm: str, props: str = "", items: str = "", ref: str = "../Calc/Calc.asmproj") -> str:
+    """A .NET project (C#, F# or VB alike: the SDK is the same) that references an asm project.
+
+    Args:
+        tfm: Its TargetFramework (net48, netstandard2.0, net8.0, ...).
+        props: XML placed inside the PropertyGroup after the TargetFramework.
+        items: XML placed in the ItemGroup after the ProjectReference.
+        ref: The asm project it references, relative to its folder; "" for none.
+
+    Returns:
+        The project file's text.
+    """
+    reference = f'<ProjectReference Include="{ref}" />' if ref else ""
+    return (f'<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>{tfm}</TargetFramework>{props}</PropertyGroup>\n'
+            f"  <ItemGroup>{reference}{items}</ItemGroup>\n</Project>\n")
+
+
 def proj(props: str = "", items: str = "", rids: Optional[str] = "linux-x64") -> str:
     """An .asmproj with the given PropertyGroup and ItemGroup bodies.
 
@@ -353,6 +370,68 @@ FIXTURES: Dict[str, str] = {
     "v040/removed/Removed.asmproj": proj(items='<Compile Remove="helpers.asm" />'),
     "v040/removed/main.asm": '%include "helpers.asm"\nsection .text\nFUNCTION removed_fn\n    call    helper\n    RETURN\nENDFUNCTION\n',
     "v040/removed/helpers.asm": "helper:\n    ret\n",
+    # llvm-mc's codes on 0.4.0: they came with 0.5.0, so the entry does nothing (info only).
+    "v040/codes/Codes.asmproj": proj("<NoWarn>mc-user</NoWarn>", rids="linux-arm64"),
+    "v040/codes/codes.s": "FUNCTION codes40_fn\n    ret\nENDFUNCTION codes40_fn\n",
+    # A late AssemblyName on 0.4.0 split the outputs (the binary kept the earlier name).
+    "v040/late/Directory.Build.targets": "<Project>\n  <PropertyGroup>\n    <AssemblyName>late</AssemblyName>\n  </PropertyGroup>\n</Project>\n",
+    "v040/late/Late/Late.asmproj": proj(rids="linux-x64"),
+    "v040/late/Late/late.asm": "section .text\nFUNCTION late40_fn\n    RETURN\nENDFUNCTION\n",
+    # An AnyCPU .NET Framework app of a 0.4.0 library: no loader before 0.5.0 (a warning).
+    "v040/net/Calc/Calc.asmproj": proj(rids="win-x64;win-arm64"),
+    "v040/net/Calc/calc.asm": "section .text\nFUNCTION calc40_fn\n    RETURN\nENDFUNCTION\n",
+    "v040/net/AnyCpuApp/AnyCpuApp.csproj": netproj("net48", "<OutputType>Exe</OutputType><PlatformTarget>AnyCPU</PlatformTarget>"
+                                                   "<LangVersion>latest</LangVersion>"),
+    # --- 0.5.0's own rules: their own global.json pins 0.5.0. ---
+    "v050/global.json": '{ "msbuild-sdks": { "AsmFoundation.Sdk": "0.5.0" } }\n',
+    # Warning properties naming llvm-mc's codes: two that exist and one that matches nothing.
+    "v050/codes/Codes.asmproj": proj("<NoWarn>$(NoWarn);label-orphan;mc-user;llvm-mc</NoWarn>"
+                                     "\n    <WarningsNotAsErrors>mc-fill-truncated</WarningsNotAsErrors>", rids="linux-arm64"),
+    "v050/codes/codes.s": "FUNCTION codes_fn\n    ret\nENDFUNCTION codes_fn\n",
+    # A target of the project's own calls GetAsmRuntimeIdentifiers, which 0.5.0 removed.
+    "v050/getrids/GetRids.asmproj": ('<Project Sdk="AsmFoundation.Sdk">\n'
+                                     "  <PropertyGroup><RuntimeIdentifiers>linux-x64</RuntimeIdentifiers></PropertyGroup>\n"
+                                     '  <Target Name="ListRids" AfterTargets="Build">\n'
+                                     '    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="GetAsmRuntimeIdentifiers" />\n'
+                                     "  </Target>\n</Project>\n"),
+    "v050/getrids/getrids.asm": "section .text\nFUNCTION getrids_fn\n    RETURN\nENDFUNCTION\n",
+    # AssemblyName in Directory.Build.targets renames no output since 0.5.0.
+    "v050/late/Directory.Build.targets": "<Project>\n  <PropertyGroup>\n    <AssemblyName>late</AssemblyName>\n  </PropertyGroup>\n</Project>\n",
+    "v050/late/Late/Late.asmproj": proj(rids="linux-x64"),
+    "v050/late/Late/late.asm": "section .text\nFUNCTION late_fn\n    RETURN\nENDFUNCTION\n",
+    # The asm library the .NET consumers below reference: Windows' two RIDs, with a PROTO line.
+    "v050/net/Calc/Calc.asmproj": proj(rids="win-x64;win-arm64"),
+    "v050/net/Calc/calc.asm": "PROTO int32_t calc_add(int32_t a, int32_t b)\nsection .text\nFUNCTION calc_add, 2\n    xor eax, eax\n    RETURN\nENDFUNCTION\n",
+    "v050/net/Calc/calc.s": "PROTO int32_t calc_add(int32_t a, int32_t b)\nFUNCTION calc_add\n    mov w0, #0\n    ret\nENDFUNCTION calc_add\n",
+    # .NET Framework, the AnyCPU way below C# 9: ASM0058 (a program, and a library whatever its
+    # PlatformTarget); with LangVersion latest, or one RID, it builds.
+    "v050/net/AnyCpuApp/AnyCpuApp.csproj": netproj("net48", "<OutputType>Exe</OutputType><PlatformTarget>AnyCPU</PlatformTarget>"),
+    "v050/net/AnyCpuLatest/AnyCpuLatest.csproj": netproj("net48", "<OutputType>Exe</OutputType><PlatformTarget>AnyCPU</PlatformTarget>"
+                                                         "<LangVersion>latest</LangVersion>"),
+    "v050/net/NetFxLib/NetFxLib.csproj": netproj("net472", "<PlatformTarget>x64</PlatformTarget><LangVersion>8.0</LangVersion>"),
+    "v050/net/X64App/X64App.csproj": netproj("net48", "<OutputType>Exe</OutputType><PlatformTarget>x64</PlatformTarget>"),
+    "v050/net/RidApp/RidApp.csproj": netproj("net48", "<OutputType>Exe</OutputType><RuntimeIdentifier>win-x64</RuntimeIdentifier>"),
+    # .NET Framework programs that build x86: explicitly (an error), or by the Windows default.
+    "v050/net/X86App/X86App.csproj": netproj("net48", "<OutputType>Exe</OutputType><PlatformTarget>x86</PlatformTarget>"),
+    "v050/net/DefaultApp/DefaultApp.csproj": netproj("net48", "<OutputType>Exe</OutputType>"),
+    # Modern .NET: nothing to say. Below .NET 7: no bindings (info, asserted in its own test).
+    "v050/net/Modern/Modern.csproj": netproj("net8.0", "<OutputType>Exe</OutputType>"),
+    "v050/net/Std/Std.csproj": netproj("netstandard2.0"),
+    # F#: two AsmBindings settings F# cannot follow (one finding, ASM0150), and F# below .NET 7.
+    # ProtectedInternal needs ClassKind Instance, or the build stops first with ASM0146.
+    "v050/net/FsApp/FsApp.fsproj": netproj("net8.0", "<OutputType>Exe</OutputType>",
+                                           '<AsmBindings Include="calc" ClassKind="Instance" Visibility="ProtectedInternal" SpanOverloads="true" />'),
+    # Shapes no C# class allows (ASM0146): ProtectedInternal on the default Static, and the
+    # properties' Virtual with Sealed.
+    "v050/net/BadShape/BadShape.csproj": netproj("net8.0", "<AsmBindingsVirtual>true</AsmBindingsVirtual><AsmBindingsSealed>true</AsmBindingsSealed>"
+                                                 "<AsmBindingsClassKind>Instance</AsmBindingsClassKind>",
+                                                 '<AsmBindings Include="calc" ClassKind="Static" Visibility="ProtectedInternal" />'),
+    "v050/net/BadShapeProps/BadShapeProps.csproj": netproj("net8.0", "<AsmBindingsVirtual>true</AsmBindingsVirtual>"
+                                                           "<AsmBindingsSealed>true</AsmBindingsSealed><AsmBindingsClassKind>Instance</AsmBindingsClassKind>"),
+    "v050/net/FsOld/FsOld.fsproj": netproj("netstandard2.0"),
+    "v050/net/VbApp/VbApp.vbproj": netproj("net8.0", "<OutputType>Exe</OutputType>"),
+    # A .NET project with no asm reference is not judged: alone in a folder it is no input.
+    "v050/unrelated/Plain/Plain.csproj": netproj("net8.0", ref=""),
     # --- WebAssembly, the release after 0.3.0: its own global.json pins a later version. ---
     "wasm/global.json": '{ "msbuild-sdks": { "AsmFoundation.Sdk": "0.4.0" } }\n',
     "wasm/good/Good.asmproj": proj(rids="browser-wasm;wasi-wasm"),
@@ -470,6 +549,27 @@ EXPECTED: Dict[str, Set[str]] = {
     "v040/norid/NoRid.asmproj": {"ASMPRJ015"},
     "v040/musl/Musl.asmproj": set(),
     "v040/removed/Removed.asmproj": set(),
+    "v040/codes/Codes.asmproj": set(),
+    "v040/late/Late/Late.asmproj": {"ASMPRJ026"},
+    "v040/net/AnyCpuApp": {"ASMNET001"},
+    "v050/codes/Codes.asmproj": {"ASMPRJ027"},
+    "v050/getrids/GetRids.asmproj": {"ASMPRJ025"},
+    "v050/late/Late/Late.asmproj": {"ASMPRJ026"},
+    "v050/net/Calc/Calc.asmproj": set(),
+    "v050/net/AnyCpuApp": {"ASMNET001"},
+    "v050/net/AnyCpuLatest": set(),
+    "v050/net/NetFxLib": {"ASMNET001"},
+    "v050/net/X64App": set(),
+    "v050/net/RidApp": set(),
+    "v050/net/X86App": {"ASMNET002"},
+    "v050/net/DefaultApp": {"ASMNET002"},
+    "v050/net/Modern": set(),
+    "v050/net/Std": set(),
+    "v050/net/FsApp": {"ASMNET003"},
+    "v050/net/BadShape": {"ASMNET005"},
+    "v050/net/BadShapeProps": {"ASMNET005"},
+    "v050/net/FsOld": set(),
+    "v050/net/VbApp": set(),
     "wasm/good/Good.asmproj": set(),
     "wasm/mixed/Mixed.asmproj": set(),
     "wasm/const/Const.asmproj": {"ASMWASM001"},
@@ -757,6 +857,102 @@ class CheckAsmprojTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(2, check_asmproj.main([tmp]))
+
+    def test_dotnet_project_without_asm_reference_is_no_input(self) -> None:
+        """A .NET project that references no .asmproj is not judged, so a folder holding only
+        such a project is a usage error too, as an empty folder is (exit 2)."""
+        with nuget_packages(None), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(2, check_asmproj.main([os.path.join(self.tmp.name, "v050/unrelated")]))
+
+    def test_llvm_mc_codes_by_sdk_version(self) -> None:
+        """0.5.0 knows six mc- codes and llvm-mc: an mc- entry outside them matches nothing (a
+        warning naming it), the known ones and NASM's names pass; on 0.4.0, where llvm-mc's
+        warnings had no stable codes, any such entry does nothing (info)."""
+        with nuget_packages(None):
+            _, v050 = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/codes/Codes.asmproj")])
+            _, v040 = run_json(check_asmproj, [os.path.join(self.tmp.name, "v040/codes/Codes.asmproj")])
+        found = [(f["severity"], f["message"]) for f in v050 if f["code"] == "ASMPRJ027"]
+        self.assertEqual(1, len(found), found)
+        self.assertEqual("warning", found[0][0])
+        self.assertIn("'mc-fill-truncated'", found[0][1])
+        self.assertEqual(["info"], [f["severity"] for f in v040 if f["code"] == "ASMPRJ027"])
+
+    def test_removed_target_names_its_line(self) -> None:
+        """GetAsmRuntimeIdentifiers, removed in 0.5.0, is reported at the line that calls it,
+        with GetAsmConsumerInfo as the fix."""
+        with nuget_packages(None):
+            _, findings = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/getrids/GetRids.asmproj")])
+        found = [f for f in findings if f["code"] == "ASMPRJ025"]
+        self.assertEqual([(4, "error")], [(f["line"], f["severity"]) for f in found])
+        self.assertIn("GetAsmConsumerInfo", found[0]["fix"])
+
+    def test_late_assembly_name_by_sdk_version(self) -> None:
+        """AssemblyName in Directory.Build.targets: 0.5.0 renames no output with it, 0.4.0
+        split the outputs; each finding says its version's effect, at the targets file."""
+        with nuget_packages(None):
+            _, v050 = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/late/Late/Late.asmproj")])
+            _, v040 = run_json(check_asmproj, [os.path.join(self.tmp.name, "v040/late/Late/Late.asmproj")])
+        new = [f for f in v050 if f["code"] == "ASMPRJ026"]
+        old = [f for f in v040 if f["code"] == "ASMPRJ026"]
+        self.assertIn("renames no output", new[0]["message"])
+        self.assertIn("splits", old[0]["message"])
+        self.assertTrue(new[0]["path"].endswith("Directory.Build.targets"))
+
+    def test_dotnet_framework_rules(self) -> None:
+        """ASM0058's twin is an error on 0.5.0 and names the way out; the Windows x86 default
+        is a warning, an explicit x86 an error (ASM0040); a 0.4.0 AnyCPU app is warned that
+        it gets no loader at all."""
+        with nuget_packages(None):
+            _, anycpu = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/AnyCpuApp")])
+            _, default = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/DefaultApp")])
+            _, x86 = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/X86App")])
+            _, old = run_json(check_asmproj, [os.path.join(self.tmp.name, "v040/net/AnyCpuApp")])
+        first = next(f for f in anycpu if f["code"] == "ASMNET001")
+        self.assertEqual("error", first["severity"])
+        self.assertIn("ASM0058", first["message"])
+        self.assertIn("<LangVersion>latest</LangVersion>", first["fix"])
+        self.assertEqual(["warning"], [f["severity"] for f in default if f["code"] == "ASMNET002"])
+        self.assertEqual(["error"], [f["severity"] for f in x86 if f["code"] == "ASMNET002"])
+        self.assertIn("no loader", next(f for f in old if f["code"] == "ASMNET001")["message"])
+
+    def test_bindings_below_net7_are_info(self) -> None:
+        """C# and F# below .NET 7 get no generated bindings: info naming what a use of them
+        gives (ASM0151 in C#, FS0039 in F#); .NET 8, and Visual Basic (no bindings at any
+        framework), get nothing."""
+        with nuget_packages(None):
+            results = {name: run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net", name)])[1]
+                       for name in ("Std", "FsOld", "Modern", "VbApp")}
+        infos = {name: [f for f in found if f["code"] == "ASMNET004"] for name, found in results.items()}
+        self.assertEqual(["info"], [f["severity"] for f in infos["Std"]])
+        self.assertIn("ASM0151", infos["Std"][0]["message"])
+        self.assertIn("FS0039", infos["FsOld"][0]["message"])
+        self.assertEqual([], infos["Modern"])
+        self.assertEqual([], infos["VbApp"])
+
+    def test_bindings_shapes_follow_the_sdk_rules(self) -> None:
+        """ASM0146's four rules, with an item's metadata winning over the properties option by
+        option: the item's Static takes ProtectedInternal and the properties' Virtual and
+        Sealed down with it; the properties alone break only Virtual-with-Sealed."""
+        with nuget_packages(None):
+            _, mixed = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/BadShape")])
+            _, props = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/BadShapeProps")])
+        mixed_message = next(f for f in mixed if f["code"] == "ASMNET005")["message"]
+        props_message = next(f for f in props if f["code"] == "ASMNET005")["message"]
+        for rule in ("ProtectedInternal needs ClassKind Instance", "Virtual needs ClassKind Instance",
+                     "Sealed needs ClassKind Instance", "Virtual and Sealed exclude each other"):
+            self.assertIn(rule, mixed_message)
+        self.assertIn("Virtual and Sealed exclude each other", props_message)
+        self.assertNotIn("needs ClassKind Instance", props_message)
+
+    def test_fsharp_settings_are_one_finding(self) -> None:
+        """Both settings F# cannot follow, written on one AsmBindings item, are one ASM0150
+        twin that names both."""
+        with nuget_packages(None):
+            _, findings = run_json(check_asmproj, [os.path.join(self.tmp.name, "v050/net/FsApp")])
+        found = [f for f in findings if f["code"] == "ASMNET003"]
+        self.assertEqual(1, len(found))
+        self.assertIn("ProtectedInternal", found[0]["message"])
+        self.assertIn("SpanOverloads", found[0]["message"])
 
 
 def _ancestors(path: str) -> List[str]:

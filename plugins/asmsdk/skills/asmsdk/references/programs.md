@@ -1,4 +1,4 @@
-# Programs: run, publish, deliver and pack (AsmFoundation.Sdk 0.4.0)
+# Programs: run, publish, deliver and pack (AsmFoundation.Sdk 0.5.0)
 
 An asm program is an `.asmproj` with `<OutputType>Exe</OutputType>`. This file covers what
 happens to it after the build:
@@ -52,7 +52,7 @@ arguments after `--` unchanged. It picks the build in this order:
 | 1 | this machine's own RID | `win-x64` on Windows x64 |
 | 2 | another build it runs natively: on Linux, one of its CPU whose loader exists here (a `freestanding` program needs none) | `linux-musl-x64` on a glibc machine that has musl installed |
 | 3 | one it emulates | `win-x64` on Windows on Arm, `osx-x64` on Apple silicon with Rosetta 2 |
-| 4 | the `wasi-wasm` build, a WASI command, in wasmtime (from `PATH`), with the current folder as the program's `.` | `wasi-wasm` anywhere wasmtime is installed (see [WebAssembly](webassembly.md#wasi-programs)) |
+| 4 | the `wasi-wasm` build, a WASI command, in wasmtime (from `PATH`), with the current folder as the program's `.` | `wasi-wasm` anywhere wasmtime is installed (see [WebAssembly](webassembly.md#javascript-node-wasi-hosts)) |
 | 5 | on Windows, a Linux build of this machine's CPU, through WSL, when the distribution has the program's loader | `linux-x64` in WSL's Ubuntu |
 | 6 | a Linux build in a Docker container: `debian:stable-slim` for glibc, `alpine:3` for musl, another CPU under emulation | `linux-arm64` on an x64 machine with Docker Desktop |
 
@@ -67,11 +67,61 @@ any build, `ASM0091` lists what it tried.
 | `RunArguments` | | the program's arguments when the command line gives none, as in .NET |
 | `RunCommand` | | your own command: when a project sets it, `dotnet run` starts that instead |
 
-Through Docker, the program's folder is mounted at `/app` and is the working directory. The
-environment variables of a `launchSettings.json` profile reach the `docker` command, not the
-container. Through WSL, the working directory is the current one, as WSL maps it. On a Linux
-machine, Docker runs another CPU's build only with QEMU registered in `binfmt_misc`; Docker
-Desktop has it.
+Through Docker, the program's folder is mounted at `/app` and is the working directory. Through
+WSL, the working directory is the current one, as WSL maps it. On a Linux machine, Docker runs
+another CPU's build only with QEMU registered in `binfmt_misc`; Docker Desktop has it.
+
+**Launch profiles and environment variables.** `dotnet run` reads `Properties/launchSettings.json`
+(or `<project>.run.json`) for an asm program as for a .NET one: `-lp <name>`, `--no-launch-profile`,
+a profile's `commandLineArgs` and `environmentVariables`, and `-e NAME=VALUE`, which wins over a
+profile's value. Arguments after `--` replace a profile's, and a project that sets
+`RunArguments` gets no profile's arguments, as any .NET project. On this machine the program
+gets all of them. wasmtime, WSL and Docker pass a program none of their own environment, so the
+SDK names the variables to them, never their values:
+
+| Runs in | `-e` variables | a launch profile's variables | a launch profile's arguments |
+|---|---|---|---|
+| this machine | yes | yes | yes |
+| wasmtime (`--env NAME`) | yes, with SDK 10.0.300 or later | yes | yes, through the launcher |
+| Docker (`docker run -e NAME`) | yes, with SDK 10.0.300 or later | yes | yes, through the launcher |
+| WSL (`WSLENV`) | yes, with SDK 10.0.300 or later, through the launcher | yes, through the launcher | yes, through the launcher |
+
+`dotnet run` tells a build its `-e` variables from SDK 10.0.300 on (the 10.0.3xx and 10.0.4xx
+bands, and .NET 11); with 10.0.1xx and 10.0.2xx, `-e` reaches none of the three. A profile's
+variables reach wasmtime and Docker under any SDK, because the SDK reads their names from the
+launch settings file. `PATH` is never passed on.
+
+Comments and trailing commas are fine in a launch settings file, as Visual Studio writes them,
+but with the .NET 10.0.4xx SDKs not inside the profile `dotnet run` runs: their CLI reads that
+profile a second time, strictly, and a comment or a trailing comma there drops the whole profile
+with "The launch profile … could not be applied", for a .NET project too (measured with
+10.0.404; 10.0.101 and 11.0.100 accept both).
+
+**The launcher.** The .NET CLI applies a profile's `commandLineArgs` only to a run command that
+has no arguments of its own, and `wasmtime run …`, `wsl.exe --exec …` and `docker run …` always
+have some. So when the project has launch settings, `dotnet run` starts a launcher in
+`obj/<Configuration>/<tfm>/[<rid>/]asm-run/` instead, which starts wasmtime, WSL or Docker with
+the arguments the CLI hands it. Through WSL it also starts one when `-e` names variables, even
+without launch settings, because only the .NET 11 SDK's CLI sets the `WSLENV` the SDK asks it
+for (the 10.0.3xx and 10.0.4xx CLIs never do):
+
+- on Windows, `<project>-run.exe`, a small x64 program the SDK assembles and links with the
+  bundled toolchain the first time it is needed (Windows on Arm runs it under its x64
+  emulation), and `<project>-run.exe.run`, the command it starts. Through WSL it also adds to
+  `WSLENV` the `-e` and profile variables that are set when it starts: WSL would pass a name
+  `WSLENV` lists but the environment lacks as an empty variable, so a name another profile sets
+  stays out. With `AsmToolchain=System` there is no launcher: a profile's arguments reach none
+  of the three (give them after `--`), a profile's variables do not reach WSL, and `-e` reaches
+  WSL only with the .NET 11 SDK.
+- on Linux and macOS, `<project>-run.sh`, a shell script that `exec`s the command with every
+  argument quoted.
+
+It passes on its standard handles, its environment and current directory, and the program's
+exit code. Stopping the run stops the program: Ctrl+C reaches it (also when `dotnet watch`
+sends Ctrl+C to the new process group it starts the run in), and on Windows the program runs in
+a job that ends with the launcher, so killing the launcher (as `dotnet watch` does when Ctrl+C
+times out, or an IDE when you stop a run) kills the program too. A launcher that cannot be
+written leaves the command as it was, with warning `ASM0094`.
 
 A library, static library or object files project stops with `ASM0090`: `dotnet run` starts
 programs.
@@ -259,7 +309,9 @@ alone.
 | `ASM0051` | a program to pack keeps libraries in a subfolder, which NuGet would flatten | keep them next to the program (`AppFolder`, the default) |
 | `ASM0052` | the tool settings file cannot be written | check the `obj/` folder |
 | `ASM0053` | `PackAsTool` on a project that is not a program, or that has several target frameworks | `OutputType=Exe` and one `TargetFramework` |
+| `ASM0056` | `dotnet pack -r <rid>` of a tool with `-p:PackageId=<id>` on the command line: that RID's package must be `<id>.<rid>`, and a global property cannot be renamed | set `<PackageId>` in the project, or pack without `-r` (the top-level pack names every RID package itself) |
 | `ASM0090` | `dotnet run` of a library, static library or object files project | run a program (`OutputType=Exe`) |
 | `ASM0091` | no build this machine can run, with what was tried | build a RID it runs, install wasmtime for a `wasi-wasm` build, install WSL, or start Docker |
 | `ASM0092` | nothing built yet (`dotnet run --no-build`) | build first |
 | `ASM0093` | an `AsmRunIn` other than `Auto`, `Host`, `Wasi`, `Wsl` or `Docker` | one of those |
+| `ASM0094` (warning) | the launcher that hands a launch profile's arguments to wasmtime, WSL or Docker could not be written in `obj/`; the program runs without them | check that the `obj/` folder is writable |

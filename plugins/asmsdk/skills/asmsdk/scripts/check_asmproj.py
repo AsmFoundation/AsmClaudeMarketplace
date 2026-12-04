@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lint AsmSdk projects and their NASM sources for the mistakes that break builds or outputs.
 
-Why this exists: AsmFoundation.Sdk 0.4.0 builds one project for up to ten runtime
+Why this exists: AsmFoundation.Sdk 0.5.0 builds one project for up to ten runtime
 identifiers (win-x64, win-arm64, linux-x64, linux-arm64, linux-musl-x64, linux-musl-arm64,
 osx-x64, osx-arm64, browser-wasm, wasi-wasm), and many of its failure modes are silent (a stale build, a package without include files, a
 Windows DLL that exports nothing) or surface far from their cause ("relocation R_X86_64_PC32
@@ -9,20 +9,29 @@ cannot be used against symbol", "unrecognised symbol type `function'" from macOS
 output, ASM0080 after a link). A directive that is right on Linux can stop the macOS build,
 and the reverse. Each check here encodes one such fact, measured against the 0.3.0 targets
 and the bundled NASM 3.02 / LLVM 23.1.5, and reports the file, line and fix before anything
-is built. A project whose global.json (or Sdk attribute) pins 0.3.0 is judged by 0.3.0's
-rules where they differ: its item names, no ImplicitUsings, no default RID.
+is built. A project whose global.json (or Sdk attribute) pins an older SDK is judged by that
+version's rules where they differ: 0.3.0's item names, no ImplicitUsings and no default RID;
+0.4.0's lack of llvm-mc warning codes and its late AssemblyName.
 
 What it reads: every *.asmproj under the given path (or the given .asmproj), the projects they
-reference, their *.asm / *.inc / *.s files, the nearest global.json and Directory.Build.props,
-any *.slnx under the path, and (when the pinned SDK version is restored in the NuGet cache) the
-SDK's own C library symbol lists. It never writes. It does not evaluate MSBuild: properties are
-read as written, conditions are noted but not evaluated, so a property set only under a
-condition is treated as set.
+reference, their *.asm / *.inc / *.s files, the nearest global.json, Directory.Build.props and
+Directory.Build.targets, any *.slnx under the path, and (when the pinned SDK version is
+restored in the NuGet cache) the SDK's own C library symbol lists. It never writes. It does not
+evaluate MSBuild: properties are read as written, conditions are noted but not evaluated, so a
+property set only under a condition is treated as set.
+
+.NET projects (*.csproj, *.fsproj, *.vbproj under the path, or given by name) are read only when
+they reference an .asmproj, for what 0.5.0's consumer targets refuse or cannot give them
+(ASMNET001-ASMNET005): a .NET Framework app without a RID below C# 9 (ASM0058), a .NET
+Framework program that builds for x86 (ASM0040), bindings settings F# cannot follow
+(ASM0150), frameworks below .NET 7, which get no generated bindings (ASM0151, FS0039), and
+AsmBindings options no C# shape allows together (ASM0146).
+A PackageReference to an asm package is not followed: the package's kind is not known here.
 
 How it knows the platforms: the RIDs a project builds are its RuntimeIdentifiers (or
 RuntimeIdentifier); a project that names none builds what its referencing projects ask for, so
 it inherits the RIDs of the asm projects that reference it, and when nothing here references it
-(0.4.0 then builds the build machine's RID, unknown here) every native RID is assumed and
+(0.4.0 and later then build the build machine's RID, unknown here) every native RID is assumed and
 platform findings become warnings. Each source then builds the RIDs
 the SDK would select it for (its extension and file-name qualifier, as AsmSelectSources picks
 them), and each line the platforms its %ifdef WINDOWS / LINUX / MACOS guards leave it on. Source
@@ -62,7 +71,26 @@ from fractions import Fraction
 from typing import Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 #: The SDK version whose behavior these checks encode.
-DOCUMENTED_SDK_VERSION = "0.4.0"
+DOCUMENTED_SDK_VERSION = "0.5.0"
+
+#: The codes 0.5.0 gives llvm-mc's warnings (its AsmLogLlvmMcMessages task: llvm-mc names none
+#: and has no per-warning switch), which NoWarn, WarningsAsErrors and WarningsNotAsErrors take
+#: as they take NASM's names. `llvm-mc` covers every other warning and every error, so an `mc-`
+#: entry outside this set matches nothing and silently does nothing. Before 0.5.0 MSBuild gave
+#: each llvm-mc warning a code made up anew in every build ("G" and eight hex digits).
+LLVM_MC_WARNING_CODES: FrozenSet[str] = frozenset({
+    "mc-fill-size-truncated", "mc-fill-pattern-truncated", "mc-fill-negative-count",
+    "mc-fill-negative-size", "mc-macro-positional", "mc-user", "llvm-mc",
+})
+
+#: The properties whose entries are warning codes, as in a .csproj: since 0.5.0 NASM's names and
+#: the llvm-mc codes above are the codes of the warnings they name.
+WARNING_CODE_PROPERTIES = ("NoWarn", "WarningsAsErrors", "WarningsNotAsErrors")
+
+#: The .NET project files whose asm references the consumer checks read (ASMNET001-ASMNET004),
+#: with the language each compiles: only C# has the generated loader and the [AsmLibrary]
+#: generator, and only C# and F# get generated bindings.
+DOTNET_PROJECT_LANGUAGES = {".csproj": "C#", ".fsproj": "F#", ".vbproj": "VB"}
 
 #: 0.3.0's item and property names that 0.4.0 replaced with .NET's own (the build stops with
 #: ASM0109-ASM0112, each error showing the new line), and what replaces each.
@@ -99,8 +127,8 @@ ASMPROJ_TYPE_GUID = "13B669BE-BB05-4DDF-9536-439F39A36129"
 #: Folders never scanned for sources: build outputs and tool state.
 SKIP_DIRS = {"bin", "obj", ".git", ".vs", ".idea", "node_modules", "artifacts"}
 
-#: The ten RIDs AsmSdk 0.4.0 builds: name -> (OS, CPU, musl). The same table as the SDK's
-#: RuntimeTarget.All, which the source selection below mirrors.
+#: The ten RIDs AsmSdk 0.4.0 and 0.5.0 build: name -> (OS, CPU, musl). The same table as the
+#: SDK's RuntimeTarget.All, which the source selection below mirrors.
 RIDS: Dict[str, Tuple[str, str, bool]] = {
     "win-x64": ("Windows", "x64", False),
     "win-arm64": ("Windows", "arm64", False),
@@ -1385,7 +1413,8 @@ class Linter:
 
         Returns:
             True when the pinned version (global.json or the Sdk attribute) is at least that,
-            or when none is readable (the documented version, 0.4.0, is assumed).
+            or when none is readable (the documented version, DOCUMENTED_SDK_VERSION, is
+            assumed).
         """
         text = self._pinned_version(project) or DOCUMENTED_SDK_VERSION
         numbers = tuple(int(n) for n in re.findall(r"\d+", text.split("-")[0])[:3])
@@ -1499,6 +1528,252 @@ class Linter:
                              f"{element.get('Path')} has no project type: dotnet build fails with MSB4025 \"ProjectType '' not found\"",
                              f'add Type="{ASMPROJ_TYPE_GUID}"')
 
+    # -- .NET consumer checks -----------------------------------------------------------------
+
+    def check_dotnet_project(self, path: str) -> bool:
+        """Judge a C#, F# or VB project that references asm projects, by 0.5.0's consumer rules.
+
+        - ASMNET001: a .NET Framework C# app or library that takes the AnyCPU way (no
+          RuntimeIdentifier; an AnyCPU program, or any library: a library's PlatformTarget names
+          no RID) gets every build and a generated loader, a module initializer, which needs
+          C# 9; below it 0.5.0 stops with ASM0058 (an error here). Before 0.5.0 such an app got
+          no loader and failed at its first call (a warning, whatever its LangVersion).
+        - ASMNET002: a .NET Framework C# program whose PlatformTarget names win-x86 or win-arm
+          (x86, ARM), which AsmSdk builds nothing for: ASM0040 (error). Without a PlatformTarget
+          the .NET SDK builds a .NET Framework program as x86 on Windows (a warning: on Linux
+          and macOS it takes the AnyCPU way instead).
+        - ASMNET003 (0.5.0, F#): an AsmBindings item or property the F# bindings cannot follow,
+          Visibility ProtectedInternal in an Instance shape (F# has no protected access) or
+          SpanOverloads set to true (F# gets none): ASM0150, a warning, and the build goes on.
+        - ASMNET005 (C# from 0.4.0, F# from 0.5.0): AsmBindings options no C# shape allows
+          together, ProtectedInternal, Virtual or Sealed without ClassKind Instance, or Virtual
+          with Sealed: ASM0146, an error, and the library gets no bindings (measured for an F#
+          project with 0.5.0: ProtectedInternal and the default Static stopped the build).
+        - ASMNET004 (info): a C# or F# build below .NET 7 (netstandard, .NET Framework,
+          net5.0, net6.0) of a project whose asm references declare PROTO or STRUCT lines gets
+          no generated bindings (their string wrappers need .NET 7): code that names them fails
+          (C#: ASM0151 since 0.5.0, a bare CS0103 before; F#: FS0039, OpenBugs OB-7). Info,
+          because such a project usually declares its own imports.
+        - ASMPRJ025 (0.5.0): the .NET project or its Directory.Build files call the removed
+          GetAsmRuntimeIdentifiers target.
+
+        The version is the newest one the referenced asm projects pin: NuGet gives the .NET
+        project the highest AsmFoundation.Sdk among their implicit references, whose consumer
+        targets then apply. Settings are read from the project, then its Directory.Build.props
+        (LangVersion is often set there); conditions are not evaluated, as everywhere here.
+
+        Args:
+            path: A .csproj, .fsproj or .vbproj file.
+
+        Returns:
+            True when the project references at least one .asmproj and was judged; False for a
+            .NET project without asm references, of another kind, or not well-formed XML (that
+            is MSBuild's error to report, and nothing here depends on the asm code).
+        """
+        language = DOTNET_PROJECT_LANGUAGES.get(os.path.splitext(path)[1].lower())
+        if language is None:
+            return False
+        try:
+            project = parse_msbuild_file(path)
+        except ValueError:
+            return False
+        refs: List[Project] = []
+        ref_line = project.prop_lines.get("ProjectReference", 0)
+        for item in project.item_entries("ProjectReference"):
+            for ref_path in _resolve_item_paths(project, item.get("Include", "")):
+                if not ref_path.lower().endswith(".asmproj"):
+                    continue
+                ref = self.project(ref_path)
+                if ref is None:
+                    self.add("error", "ASMREF000", project.path, ref_line,
+                             f"ProjectReference to a missing project: {ref_path}", "fix the path")
+                else:
+                    refs.append(ref)
+        if not refs:
+            return False
+        on_050 = any(self.sdk_at_least(r, (0, 5, 0)) for r in refs)
+        props_file = self._directory_build_props(project)
+        targets_file = self._directory_build_targets(project)
+
+        def setting(name: str) -> Optional[str]:
+            """The project's own value of a property, else its Directory.Build.props' value."""
+            value = project.prop(name)
+            if value is None and props_file is not None:
+                value = props_file.prop(name)
+            return value
+
+        def where(name: str) -> int:
+            """The line of a property in the project, or 0 when it is set elsewhere or nowhere."""
+            return project.prop_lines.get(name, 0)
+
+        if on_050:
+            self._check_removed_target([project] + [f for f in (props_file, targets_file) if f is not None])
+        multi = setting("TargetFrameworks")
+        frameworks = [f.strip().lower() for f in (multi.split(";") if multi else [setting("TargetFramework") or ""])
+                      if f.strip() and "$(" not in f]
+        names = ", ".join(os.path.basename(r.path) for r in refs)
+        program = (setting("OutputType") or "Library").strip().lower() in ("exe", "winexe")
+        rid = (setting("RuntimeIdentifier") or "").strip()
+        platform = (setting("PlatformTarget") or "").strip().lower()
+        netfx = [f for f in frameworks if re.fullmatch(r"net[1-4]\d{1,2}", f)]
+        if language == "C#" and netfx and not rid:
+            if program and platform in ("x86", "arm"):
+                self.add("error", "ASMNET002", project.path, where("PlatformTarget"),
+                         f"PlatformTarget {platform} names win-{platform} for this .NET Framework program, and AsmSdk builds "
+                         f"nothing for it: the build stops with ASM0040 ({names} builds 64-bit code only)",
+                         "PlatformTarget x64 or ARM64 (that RID's build goes next to the app), or AnyCPU with C# 9 or later")
+            elif program and not platform:
+                self.add("warning", "ASMNET002", project.path, 0,
+                         "no PlatformTarget: on Windows the .NET SDK builds a .NET Framework program for x86 (win-x86), which "
+                         f"AsmSdk builds nothing for, so the build stops with ASM0040 ({names}); on Linux and macOS it takes the AnyCPU way",
+                         "<PlatformTarget>x64</PlatformTarget> or ARM64, or AnyCPU with <LangVersion>latest</LangVersion>")
+            elif not (program and platform in ("x64", "arm64")):
+                kind = "an AnyCPU program" if program else "a library (a library's PlatformTarget names no RID)"
+                if not on_050:
+                    # Before 0.5.0 only a program fails by itself (no loader, DllNotFoundException
+                    # at its first call); a library's failure is its app's, judged there.
+                    if program:
+                        self.add("warning", "ASMNET001", project.path, 0,
+                                 f"this .NET Framework project is {kind}: before AsmFoundation.Sdk 0.5.0 it gets every build of {names} "
+                                 "but no loader, and fails at its first call with DllNotFoundException",
+                                 "AsmFoundation.Sdk 0.5.0 (with LangVersion 9 or later), or <RuntimeIdentifier>win-x64</RuntimeIdentifier>")
+                elif self._csharp_at_least_9(setting("LangVersion")) is False:
+                    self.add("error", "ASMNET001", project.path, where("LangVersion"),
+                             f"this .NET Framework project is {kind}, so the loader that picks the build of {names} that fits the "
+                             "process is a module initializer, which needs C# 9, and .NET Framework compiles C# 7.3 by default: ASM0058",
+                             "<LangVersion>latest</LangVersion>, or <RuntimeIdentifier>win-x64</RuntimeIdentifier> (or win-arm64"
+                             + ("; a program's <PlatformTarget>x64</PlatformTarget> names it too)" if program else ")"))
+        # The generated bindings exist for C# since 0.4.0 and for F# since 0.5.0; their shaping
+        # options are judged only where the project gets them.
+        bindings_shaped = (language == "C#" and any(self.sdk_at_least(r, (0, 4, 0)) for r in refs)) or (language == "F#" and on_050)
+        shapes = self._bindings_shapes(project, setting) if bindings_shaped else []
+        shape_line = where("AsmBindings") or where("AsmBindingsVisibility") or where("AsmBindingsClassKind")
+        invalid = sorted({problem for shape in shapes for problem in self._shape_problems(shape)})
+        if invalid:
+            self.add("error", "ASMNET005", project.path, shape_line,
+                     "AsmBindings options the bindings cannot follow together: " + "; ".join(invalid)
+                     + ". The build stops with ASM0146, and the library gets no bindings",
+                     "ClassKind Instance (ProtectedInternal, Virtual and Sealed need instance members); Virtual or Sealed, not both")
+        if language == "F#" and on_050:
+            problems: List[Tuple[str, str]] = []
+            # ProtectedInternal is only F#'s problem in a shape the bindings accept (Instance);
+            # without it, ASMNET005 (ASM0146) is the build's answer.
+            if any(s["visibility"] == "protectedinternal" and s["classkind"] == "instance" for s in shapes):
+                problems.append(("Visibility ProtectedInternal: F# has no protected access, so the F# bindings are public",
+                                 "Visibility Public or Internal"))
+            # SpanOverloads defaults to true for C#; only a value someone wrote asks F# for them.
+            if any(s["spanoverloads"] == "true" for s in shapes):
+                problems.append(("SpanOverloads true: the F# bindings have no span overloads",
+                                 "drop SpanOverloads; pin a span or an array with `fixed` and pass the pointer and its length"))
+            if problems:
+                # One finding per project: both settings usually sit on one AsmBindings line, and
+                # Linter.add keeps one finding per code and line.
+                self.add("warning", "ASMNET003", project.path,
+                         shape_line or where("AsmBindingsSpanOverloads"),
+                         "; ".join(text for text, _ in problems) + " (ASM0150 warns, and the build goes on)",
+                         "; ".join(fix for _, fix in problems))
+        below_7 = [f for f in frameworks
+                   if f.startswith(("netstandard", "netcoreapp")) or f in netfx or re.fullmatch(r"net[56]\.0(-.+)?", f)]
+        if below_7 and (language == "C#" or (language == "F#" and on_050)):
+            with_api = [r for r in refs if self._declares_api(r)]
+            if with_api:
+                fails = ("ASM0151 (beside C#'s CS0103)" if on_050 else "C#'s CS0103") if language == "C#" else "F#'s FS0039 (OpenBugs OB-7)"
+                self.add("info", "ASMNET004", project.path, where("TargetFrameworks") or where("TargetFramework"),
+                         f"{', '.join(below_7)} gets no generated bindings of {', '.join(os.path.basename(r.path) for r in with_api)}: "
+                         f"they need .NET 7, so code that names them fails with {fails}",
+                         "target .NET 7 or later, or declare the imports yourself ([DllImport(\"<AssemblyName>\")])")
+        return True
+
+    @staticmethod
+    def _bindings_shapes(project: Project, setting) -> List[Dict[str, str]]:
+        """The shaping options each library's baseline gets, as the SDK resolves them.
+
+        Each AsmBindings item's metadata wins over the AsmBindings* properties, option by
+        option, as in the SDK's Shapes.Resolve (an [AsmLibrary] attribute in code would win over
+        both; code is not read here). Without an item the properties alone shape every library.
+
+        Args:
+            project: The .NET project.
+            setting: Reads a property from the project, else its Directory.Build.props.
+
+        Returns:
+            One dictionary per item (or one for the properties alone) with the lower-cased
+            values of visibility, classkind, virtual, sealed and spanoverloads; "" where none
+            is written (the SDK's defaults: Internal, Static, false, false, true).
+        """
+        options = ("Visibility", "ClassKind", "Virtual", "Sealed", "SpanOverloads")
+        properties = {name: setting(f"AsmBindings{name}") or "" for name in options}
+        items = project.item_entries("AsmBindings") or [{}]
+        return [{name.lower(): (item.get(name) or properties[name]).strip().lower() for name in options} for item in items]
+
+    @staticmethod
+    def _shape_problems(shape: Dict[str, str]) -> List[str]:
+        """What C#'s rules (and so the SDK, for C# and F# alike) refuse in one baseline shape.
+
+        The same four rules as the SDK's Shapes.Problems: protected, virtual and sealed members
+        need instance classes (a static class holds none, CS1057; a static class is sealed
+        already), and virtual members cannot live in a sealed class (CS0549). Each is ASM0146.
+
+        Args:
+            shape: One entry of _bindings_shapes.
+
+        Returns:
+            One sentence per rule the shape breaks; empty for a valid shape.
+        """
+        instance = shape["classkind"] == "instance"
+        is_virtual, is_sealed = shape["virtual"] == "true", shape["sealed"] == "true"
+        problems = []
+        if not instance and shape["visibility"] == "protectedinternal":
+            problems.append("ProtectedInternal needs ClassKind Instance (a static class holds no protected member, CS1057)")
+        if not instance and is_virtual:
+            problems.append("Virtual needs ClassKind Instance (a static member cannot be virtual)")
+        if not instance and is_sealed:
+            problems.append("Sealed needs ClassKind Instance (a static class is sealed already)")
+        if is_virtual and is_sealed:
+            problems.append("Virtual and Sealed exclude each other (CS0549)")
+        return problems
+
+    @staticmethod
+    def _csharp_at_least_9(value: Optional[str]) -> Optional[bool]:
+        """Whether a LangVersion value compiles C# 9 or later on .NET Framework.
+
+        Args:
+            value: The LangVersion text, or None when the project sets none.
+
+        Returns:
+            False for none, `default` (the framework's: C# 7.3 on .NET Framework) or a number
+            below 9; True for latest, latestMajor, preview or 9 and later; None when it cannot
+            be told (an MSBuild property, or text no compiler knows), so no finding is made.
+        """
+        if value is None:
+            return False
+        text = value.strip().lower()
+        if text in ("latest", "latestmajor", "preview"):
+            return True
+        if text == "default":
+            return False
+        number = re.fullmatch(r"(\d+)(?:\.\d+)?", text)
+        return int(number.group(1)) >= 9 if number else None
+
+    def _declares_api(self, project: Project) -> bool:
+        """Whether an asm project has PROTO or STRUCT lines, the ones its bindings are made of.
+
+        Args:
+            project: The asm project.
+
+        Returns:
+            True when any of its sources (NASM or GNU syntax) has a PROTO or STRUCT line;
+            unreadable sources count as having none (their own checks report them).
+        """
+        for source in project_all_sources(project):
+            try:
+                with open(source, encoding="utf-8-sig", errors="replace") as f:
+                    if any(re.match(r"\s*(PROTO|STRUCT)\b", line) for line in f):
+                        return True
+            except OSError:
+                continue
+        return False
+
     # -- project-level checks -----------------------------------------------------------------
 
     def check_project(self, project: Project) -> None:
@@ -1543,6 +1818,7 @@ class Linter:
                     self.add("error", "ASMPRJ024", p.path, line(name, 0),
                              f"{name} {'items were' if kind == 'item' else 'was'} replaced after AsmFoundation.Sdk 0.3.0: the build stops with {code}",
                              f"use {replacement}")
+        self._check_050_changes(p)
         self._check_runtime_identifiers(p)
         # Target frameworks are AsmSdk's two names only: a .NET name (netstandard2.0, the hidden
         # default of 0.1.0) or a typo stops the build with ASM0003.
@@ -1684,6 +1960,112 @@ class Linter:
             if parent == folder:
                 return None
             folder = parent
+
+    def _directory_build_targets(self, project: Project) -> Optional[Project]:
+        """The Directory.Build.targets MSBuild imports for a project (the nearest one above it).
+
+        MSBuild reads it after the project body, so a property set there is set late: after
+        .NET fixes TargetName, which is why 0.5.0's outputs ignore an AssemblyName set there.
+
+        Args:
+            project: The project whose folder starts the upward search.
+
+        Returns:
+            The parsed file, or None when there is none or it is not well-formed (a broken
+            file is MSBuild's error to report, not this linter's).
+        """
+        folder = project.dir
+        while True:
+            candidate = os.path.join(folder, "Directory.Build.targets")
+            if os.path.isfile(candidate):
+                try:
+                    return parse_msbuild_file(candidate)
+                except ValueError:
+                    return None
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                return None
+            folder = parent
+
+    def _check_050_changes(self, p: Project) -> None:
+        """What 0.5.0 changed for a project file: a removed target, a late AssemblyName, and
+        the llvm-mc warning codes that warning properties may now name.
+
+        - ASMPRJ025 (error on 0.5.0): a target of the project, or of the Directory.Build files
+          it imports, names GetAsmRuntimeIdentifiers, which 0.5.0 removed (no alias): MSBuild
+          stops with MSB4057. GetAsmConsumerInfo's RuntimeIdentifiers metadata is the same list.
+          Targets are not parsed, so the file text is searched for the name.
+        - ASMPRJ026 (warning): AssemblyName in Directory.Build.targets. 0.5.0 renames no output
+          with it (as .NET, whose TargetName is fixed before that file is read); 0.4.0 renamed
+          the API file, the C header and the import library but not the binary, which on
+          Windows left an import library and bindings naming a DLL that did not exist.
+        - ASMPRJ027: a warning property's entry shaped like an llvm-mc code. On 0.5.0 an `mc-`
+          entry outside LLVM_MC_WARNING_CODES is a warning (it matches nothing, silently);
+          before 0.5.0 any such entry is info (llvm-mc's warnings had no stable codes yet).
+
+        Args:
+            p: The project.
+        """
+        line = p.prop_lines.get
+        on_050 = self.sdk_at_least(p, (0, 5, 0))
+        props_file = self._directory_build_props(p)
+        targets_file = self._directory_build_targets(p)
+        if on_050:
+            self._check_removed_target([p] + [f for f in (props_file, targets_file) if f is not None])
+        if targets_file is not None and targets_file.prop("AssemblyName") is not None:
+            where = targets_file.prop_lines.get("AssemblyName", 0)
+            if on_050:
+                self.add("warning", "ASMPRJ026", targets_file.path, where,
+                         f"AssemblyName set in Directory.Build.targets renames no output of {os.path.basename(p.path)}: "
+                         "AsmFoundation.Sdk 0.5.0 follows .NET, where TargetName is fixed before that file is read",
+                         "set AssemblyName in the project or in Directory.Build.props")
+            else:
+                self.add("warning", "ASMPRJ026", targets_file.path, where,
+                         f"AssemblyName set in Directory.Build.targets splits {os.path.basename(p.path)}'s outputs before 0.5.0: "
+                         "the binary keeps the earlier name, while the API file, the C header and the import library take this one",
+                         "set AssemblyName in the project or in Directory.Build.props")
+        for owner in [p] + ([props_file] if props_file is not None else []):
+            for name in WARNING_CODE_PROPERTIES:
+                for value, _ in owner.prop_entries(name):
+                    for entry in re.split(r"[;,]", value):
+                        code = entry.strip().lower()
+                        if not (code.startswith("mc-") or code == "llvm-mc"):
+                            continue
+                        if on_050 and code not in LLVM_MC_WARNING_CODES:
+                            self.add("warning", "ASMPRJ027", owner.path, owner.prop_lines.get(name, line(name, 0)),
+                                     f"{name} names '{entry.strip()}', which is no llvm-mc warning code: it matches nothing, "
+                                     "and the warning it was meant for is untouched",
+                                     "one of " + ", ".join(sorted(LLVM_MC_WARNING_CODES)) + " (llvm-mc covers every other warning)")
+                        elif not on_050:
+                            self.add("info", "ASMPRJ027", owner.path, owner.prop_lines.get(name, line(name, 0)),
+                                     f"{name} names '{entry.strip()}': llvm-mc's warnings have codes from AsmFoundation.Sdk 0.5.0 on; "
+                                     "before it MSBuild made up a new one in every build, so this entry does nothing",
+                                     "AsmFoundation.Sdk 0.5.0, or fix the source llvm-mc warns about")
+
+    def _check_removed_target(self, files: List[Project]) -> None:
+        """ASMPRJ025: report every line of these MSBuild files that names GetAsmRuntimeIdentifiers.
+
+        0.5.0 removed the target with no alias, so a target of a user's that calls it (an
+        MSBuild task's Targets="...", CallTarget, DependsOnTargets) stops the build with
+        MSB4057. Targets are not parsed here, so each file's text is searched for the name;
+        a file shared by several projects is reported once (Linter.add de-duplicates).
+
+        Args:
+            files: The parsed files to search: a project and the Directory.Build files it
+                imports. Only their paths are used; a file that cannot be read is skipped.
+        """
+        for owner in files:
+            try:
+                with open(owner.path, encoding="utf-8-sig", errors="replace") as f:
+                    text_lines = f.read().splitlines()
+            except OSError:
+                continue  # parsed a moment ago, so this is a race with a writer: nothing to judge
+            for number, text in enumerate(text_lines, 1):
+                if re.search(r"\bGetAsmRuntimeIdentifiers\b", text):
+                    self.add("error", "ASMPRJ025", owner.path, number,
+                             "GetAsmRuntimeIdentifiers was removed in AsmFoundation.Sdk 0.5.0 (no alias): "
+                             "calling it stops the build with MSB4057 (the target does not exist)",
+                             "call GetAsmConsumerInfo instead: its RuntimeIdentifiers metadata is the same list")
 
     def _check_public_includes(self, p: Project) -> None:
         """A library whose include files sit outside include/ packs none of them.
@@ -2633,6 +3015,32 @@ def discover(paths: Iterable[str]) -> Tuple[List[str], List[str]]:
     return list(dict.fromkeys(projects)), list(dict.fromkeys(solutions))
 
 
+def discover_dotnet(paths: Iterable[str]) -> List[str]:
+    """Find the .NET project files (C#, F#, VB) under the given paths, for the consumer checks.
+
+    Which of them reference asm code is decided later (Linter.check_dotnet_project reads each
+    one's ProjectReference items), so every .NET project here is a candidate only.
+
+    Args:
+        paths: Files or folders, as given on the command line; paths that do not exist are
+            skipped here because discover() has already reported them.
+
+    Returns:
+        Absolute, de-duplicated paths of .csproj, .fsproj and .vbproj files.
+    """
+    found: List[str] = []
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        if os.path.isfile(path):
+            if os.path.splitext(path)[1].lower() in DOTNET_PROJECT_LANGUAGES:
+                found.append(os.path.abspath(path))
+            continue
+        for extension in DOTNET_PROJECT_LANGUAGES:
+            found.extend(_walk_files(path, extension))
+    return list(dict.fromkeys(found))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Command-line entry point.
 
@@ -2643,7 +3051,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         0 when no error-level finding exists, 1 when one does, 2 on usage errors.
     """
     parser = argparse.ArgumentParser(description="Lint AsmSdk projects and NASM sources for known footguns.")
-    parser.add_argument("paths", nargs="+", help=".asmproj or .slnx files, or folders to search")
+    parser.add_argument("paths", nargs="+", help=".asmproj, .slnx, .csproj, .fsproj or .vbproj files, or folders to search")
     parser.add_argument("--json", action="store_true", help="print findings as JSON")
     parser.add_argument("--no-info", action="store_true", help="hide info-level recommendations")
     args = parser.parse_args(argv)
@@ -2652,7 +3060,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except FileNotFoundError as exc:
         print(f"check_asmproj: no such path: {exc}", file=sys.stderr)
         return 2
-    if not projects and not solutions:
+    dotnet_candidates = discover_dotnet(args.paths)
+    if not projects and not solutions and not dotnet_candidates:
         print("check_asmproj: no .asmproj or .slnx found", file=sys.stderr)
         return 2
     linter = Linter()
@@ -2665,6 +3074,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     for project in parsed:
         linter.check_global_json(project)
         linter.check_project(project)
+    # .NET projects are judged after the asm projects, which they only read (a referenced asm
+    # project outside the given paths is parsed on demand, not linted itself).
+    dotnet = [path for path in dotnet_candidates if linter.check_dotnet_project(path)]
+    if not projects and not solutions and not dotnet:
+        print("check_asmproj: no .asmproj or .slnx found, and no .NET project here references one", file=sys.stderr)
+        return 2
     findings = [f for f in linter.findings if not (args.no_info and f.severity == "info")]
     findings.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.path, f.line, f.code))
     if args.json:
@@ -2674,7 +3089,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             where = f"{f.path}:{f.line}" if f.line else f.path
             print(f"{where}: {f.severity} {f.code}: {f.message}" + (f"\n    fix: {f.fix}" if f.fix else ""))
         counts = {s: sum(1 for f in findings if f.severity == s) for s in SEVERITY_ORDER}
-        print(f"\n{len(projects)} project(s), {len(solutions)} solution(s): "
+        print(f"\n{len(projects)} project(s), {len(dotnet)} .NET project(s) with asm references, {len(solutions)} solution(s): "
               f"{counts['error']} error(s), {counts['warning']} warning(s), {counts['info']} info")
     return 1 if any(f.severity == "error" for f in findings) else 0
 
