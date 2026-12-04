@@ -125,8 +125,9 @@ python evals/build_check.py --result task.json --feed <folder with AsmFoundation
   machine that builds (`AsmFoundation.Toolchain.<rid>`). The toolchain package has its own
   version: 0.2.0 for SDK 0.3.0 and 0.4.0, 0.2.1 (the same tools) for SDK 0.5.0.
 - **Every prompt, grader and `SDK_VERSION` name 0.5.0**, as they moved to 0.4.0 for plugin
-  0.4.0. Measured 2026-12-04 with the 0.5.0 packages of the release commit (AsmSdk 2a470bc,
-  packed before nuget.org had them), on Windows x64 with Docker: all 12 controls passed or
+  0.4.0. Measured 2026-12-04 with 0.5.0 packages packed from AsmSdk 2a470bc, the release's
+  code (the tag `v0.5.0` is 911375a, one docs line later), before nuget.org had them, on
+  Windows x64 with Docker: all 12 controls passed or
   failed as their names say, and this time the Linux outputs ran too (the .NET app of
   `task-dotnet-interop` printed 10 in `mcr.microsoft.com/dotnet/runtime:10.0`, the package
   task's tool exited 0, and Node printed `-10 0 9` from the wasm library's module).
