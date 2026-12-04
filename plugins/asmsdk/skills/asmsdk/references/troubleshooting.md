@@ -11,8 +11,10 @@ to `ASM0058`, `ASM0094`, the loader's message when no build fits, solution platf
 0.5.0.
 
 **First, get the real message.** A failed assembler run is reported as **ASM0007**, naming the
-source, right after the assembler's own line (`…/a.asm:5: error: …`). `-v:q` hides that line.
-Other failed steps surface as:
+source, right after the assembler's own errors. Those are MSBuild errors at their file and line,
+which every verbosity shows: NASM's `a.asm(5): error : instruction expected, found 'movx eax'`,
+llvm-mc's `x.s(5,3): error llvm-mc: …` (each warning with its code: `warning label-orphan: …`,
+`warning mc-fill-size-truncated: …`). Other failed steps surface as:
 
 ```text
 <sdk>/targets/AsmFoundation.Build.targets(<line>,5): error MSB3073: The command ""…/lld.exe" -flavor link …" exited with code 1.
@@ -20,10 +22,7 @@ Other failed steps surface as:
 
 with the tool's own message just above it.
 
-- Add `<AsmFlags>-Xvc</AsmFlags>` (best in `Directory.Build.props`). NASM's messages then
-  become MSBuild errors and warnings with file and line:
-  `a.asm(5): error : instruction expected, found 'movx eax'`.
-- `lld` errors are already recognized: `lld : error : …`.
+- `lld` errors are recognized too: `lld : error : …`.
 - The command in `MSB3073` tells you which step failed:
 
   | The command runs | Step |
@@ -77,7 +76,7 @@ See [Platforms and runtime identifiers](platforms.md) for how a project chooses 
 |---|---|---|
 | `ASM0010: This project names no runtime identifier to build` | no `RuntimeIdentifiers` in the project, no referencing project asking for one, no `-r`, on a build machine that is none of the eight RIDs (FreeBSD, 32-bit Arm): on the others, the project builds for the machine's RID | list the RIDs the code supports: `<RuntimeIdentifiers>win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>`; or name them on the `ProjectReference` (`RuntimeIdentifiers="…"`); or build with `-r <rid>` |
 | `warning ASM0013: X lists no RuntimeIdentifiers, so this pack carries it for win-x64 alone` (or `this portable publish of App carries its library for the build machine's platform alone`) | a project without `RuntimeIdentifiers` builds for the build machine's RID; a pack or a portable publish leaves the machine with that one | list the platforms to ship in the asm project, or on the `ProjectReference`; publish with `-r <rid>`; or `<NoWarn>ASM0013</NoWarn>` when one platform is the intent |
-| `ASM0011: AsmSdk does not build for linux-x86` | a RID outside the seven: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`, `osx-x64`, `osx-arm64` | one of those |
+| `ASM0011: AsmSdk does not build for linux-x86` | a RID outside the ten: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-x64`, `osx-arm64`, `browser-wasm`, `wasi-wasm` | one of those |
 | `ASM0012: osx-arm64 was asked for (by a referencing project or -r), but this project's RuntimeIdentifiers are …` | a referencing project, a `ProjectReference`'s `RuntimeIdentifiers`, or `-r` asks for a RID the project does not list | add it to the project's list if the code supports it; otherwise build the referencing project for a listed RID |
 | `ASM0040: X.asmproj builds no runtime identifier that linux-arm64 can use. It builds …; linux-arm64 can use …` | a .NET project built for one RID references an asm project none of whose RIDs serves it, by the .NET RID graph | add a serving RID to the asm project (the message lists them), or build the .NET project for another RID. When the app copes without the library, `<OptionalOnUnlistedRuntimes>true</OptionalOnUnlistedRuntimes>` in the asm project makes this the warning `ASM0049` |
 | `warning ASM0049: X.asmproj builds no runtime identifier that linux-arm64 can use (it builds …), and it is optional on the RIDs it does not list` | the asm project sets `OptionalOnUnlistedRuntimes=true`, and this RID-specific build goes on without it | nothing, if the app handles `DllNotFoundException` for it; otherwise add a serving RID to the asm project |

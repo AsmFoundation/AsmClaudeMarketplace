@@ -196,10 +196,10 @@ deletes the image, so the next build links and checks again.
 | `DefineConstants` | empty, then the SDK appends its symbols | semicolon-separated `NAME` or `NAME=VALUE`: `-DNAME` for NASM, `--defsym NAME=1` (or `=VALUE`, integers only) for llvm-mc. After your project body the SDK appends `DEBUG` or `RELEASE` (the configuration name in upper case, with `-`, `.` and spaces as `_`, exactly like C#), `FREESTANDING` or `LIBC`, `WINDOWS`, `LINUX` or `MACOS` (plus `MUSL`), and `X64` or `ARM64` (WebAssembly: `BROWSER` or `WASI`, and `WASM`, as labels), so setting the property never drops them. `DisableImplicitConfigurationDefines=true` turns the first off, and `DisableImplicitFrameworkDefines=true` the others. C#'s `TRACE` is not added. The SDK also defines `ASMSDK_EXPORTS_FILE` with an `ExportsFile`, and `ASMSDK_EXECUTABLE` in a program. |
 | `DebugSymbols` | `true` in Debug (from `Microsoft.NET.Sdk.props`), `false` otherwise | debug information: DWARF (`-g -F dwarf`, llvm-mc `-g`) on Linux and macOS; CodeView (`-g -F cv8`) and a PDB on Windows. Set `true` for it in Release. Unlike .NET, whose Release builds still write a PDB, a Release build stays free of debug information by default. |
 | `DebugType` | `portable` (from `Microsoft.NET.Sdk.props`) | `none` turns debug information off even when `DebugSymbols` is `true`. Other values change nothing. |
-| `AsmFlags` | empty | extra NASM arguments. They are placed before `-I` and `-D`. Recommended: `-Xvc`, which makes NASM messages MSBuild diagnostics. |
+| `AsmFlags` | empty | extra NASM arguments. They are placed before `-I` and `-D`. The SDK passes `-Xvc` and `-Z` itself, so NASM's messages are MSBuild diagnostics without them (an `-Xvc` here only repeats it). |
 | `AsmLlvmMcFlags` | empty | extra llvm-mc arguments, for `.s` sources. |
-| `TreatWarningsAsErrors` | `false` | adds `-w+error` to NASM. NASM 3 warns `implicit DEFAULT ABS is deprecated` on any memory operand in a file without `default rel` or `default abs`. With this property, that warning fails the build. |
-| `NoWarn`, `WarningsAsErrors`, `WarningsNotAsErrors` | .NET's | each entry shaped like a NASM warning name (lower case, hyphens: `label-orphan`, a NASM warning's MSBuild code) becomes `-w-<name>`, `-w+error=<name>` or `-w-error=<name>`, after `-w+error`, so it wins; other entries (`NU5128`, `CS1591`, `1701`) are left to the tools they belong to. NASM ignores a name it does not know. llvm-mc has no per-warning switches. MSBuild's own warnings (`ASM0013`) are silenced by `NoWarn` as any MSBuild warning is. |
+| `TreatWarningsAsErrors` | `false` | adds `-w+error` to NASM, and makes llvm-mc's warnings errors too (the SDK applies it to what llvm-mc reports, and deletes the object of a source whose warning it made an error, so the next build reports it again; before 0.5.0 they stayed warnings). NASM 3 warns `implicit DEFAULT ABS is deprecated` on any memory operand in a file without `default rel` or `default abs`. With this property, that warning fails the build. |
+| `NoWarn`, `WarningsAsErrors`, `WarningsNotAsErrors` | .NET's | each entry shaped like a NASM warning name (lower case, hyphens: `label-orphan`, a NASM warning's MSBuild code) becomes `-w-<name>`, `-w+error=<name>` or `-w-error=<name>`, after `-w+error`, so it wins; other entries (`NU5128`, `CS1591`, `1701`) are left to the tools they belong to. NASM ignores a name it does not know. llvm-mc has no per-warning switches, so the SDK applies the three properties to what llvm-mc reports, by the codes it gives llvm-mc's warnings: `mc-fill-size-truncated`, `mc-fill-pattern-truncated`, `mc-fill-negative-count`, `mc-fill-negative-size`, `mc-macro-positional`, `mc-user` (a `.warning` directive), and `llvm-mc` for every other warning (see [Projects](projects.md#warnings-and-diagnostics)); an `mc-` entry outside these matches nothing. MSBuild's own warnings (`ASM0013`) are silenced by `NoWarn` as any MSBuild warning is. |
 | `ImplicitUsings` | `enable` | `enable` or `true`: the platform layer in front of every source. NASM gets `-P include/asmsdk-implicit.inc` (`asmsdk.inc`, `default rel`, on Linux `.note.GNU-stack`, then `section .text` on every OS, without which NASM's COFF output leaves a label before the first section directive undefined); each `.s` is assembled through `obj/.../asm/implicit/<path>`: `.include "asmsdk-gnu-implicit.inc"`, then the source's own text behind a line marker naming the source (so diagnostics and DWARF stay on it), since llvm-mc has no pre-include; a WebAssembly source's wrapper includes `asmsdk-wasm.inc` instead. `disable` (or anything else) gives raw NASM. Code that writes the includes itself is unaffected: both headers have guards. In a `.asmproj` the .NET meaning (C# global usings) does not apply. |
 | `AsmIntermediateDirectory` | `$(IntermediateOutputPath)asm/` (`obj/<Configuration>/<tfm>/<rid>/asm/`) | objects in `obj/`, the system library stand-ins and startup code in `stubs/`, generated package files in `pack/`. |
 
@@ -210,10 +210,10 @@ deletes the image, so the next build links and checks again.
   links. The second is a `dq label`: valid in a writable section, or anywhere in a Linux
   freestanding executable, and rejected by the linker (or the SDK's image check) in
   read-only data of any other output.
-- Add `-w-<name>` to `AsmFlags` to silence another warning, for example
-  `-w-label-orphan`, or use `NoWarn`. The name is each warning's MSBuild code
-  (`warning label-orphan: …`),
-  so the command line's `-nowarn:`, `-warnaserror:` and `-warnnotaserror:` take it too.
+- Silence another warning with `NoWarn` (`<NoWarn>$(NoWarn);label-orphan</NoWarn>` passes
+  `-w-label-orphan`), as the properties above say; a `-w-<name>` in `AsmFlags` works too, but
+  only NASM sees it. The name is each warning's MSBuild code (`warning label-orphan: …`), so
+  the command line's `-nowarn:`, `-warnaserror:` and `-warnnotaserror:` take it too.
 - The SDK's own stubs are always assembled with `-w+error`.
 
 **The assembler command lines, as run** (from the project folder, with forward-slash paths):
@@ -227,9 +227,12 @@ llvm-mc --triple=<cpu>-<os> --filetype=obj [-g] $(AsmLlvmMcFlags) -I "<dir>/" ..
         -o "<obj>/x.o" "<project>/x.s"
 ```
 
-`-Xvc` prints NASM's messages as `x.asm(12): error : …`, the form MSBuild recognizes, so each is an
-MSBuild error or warning with its file and line (NASM's own `x.asm:12:` form has no column, and
-MSBuild left it as plain output). `--gprefix _` is macOS's (Mach-O's underscore), and
+`-Xvc` writes NASM's messages as `x.asm(12): error : …` (NASM's own `x.asm:12:` form has no
+column, and MSBuild left it as plain output), and `-Z` writes them to `<object>.messages`,
+which the SDK's `AsmLogNasmMessages` logs as MSBuild errors and warnings at their file and
+line, each warning with its name as its code (`x.asm(9): warning label-orphan: …`). llvm-mc's
+messages are read from its output by `AsmLogLlvmMcMessages`, at their file, line and column,
+each warning with its code (`mc-…`, or `llvm-mc`). `--gprefix _` is macOS's (Mach-O's underscore), and
 `-D.rodata=.rdata` Windows' (NASM's win64 output makes an unknown section name executable code). [The tools](toolchain.md#the-tools) has
 the triples.
 

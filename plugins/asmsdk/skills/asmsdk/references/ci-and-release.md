@@ -77,12 +77,13 @@ jobs:
 - **`NUGET_PACKAGES` plus the cache:** keeps the SDK and the toolchain (tens of MB) from
   being downloaded on every run. The key includes the project files because they decide
   which packages restore.
-- **`-warnaserror`:** makes MSBuild warnings fail the build. NASM's own warnings count only
-  if the projects set `<AsmFlags>-Xvc</AsmFlags>`, which turns them into MSBuild warnings,
-  or `TreatWarningsAsErrors=true`, which makes NASM itself fail. Set both in
-  `Directory.Build.props` for asm projects.
+- **`-warnaserror`:** makes MSBuild warnings fail the build, NASM's and llvm-mc's among them:
+  the SDK logs both as MSBuild warnings, each with its code (`label-orphan`,
+  `mc-fill-size-truncated`). `TreatWarningsAsErrors=true` in `Directory.Build.props` does it
+  in the projects themselves (NASM's `-w+error`; llvm-mc's through the SDK), and deletes the
+  object of a source whose warning became an error, so the next build reports it again.
 - **`--no-build` on `pack`:** packs exactly what was built and tested. One runner packs:
-  every runner built the same seven RIDs.
+  every runner built the same RIDs, each project's whole list.
 - **Running the outputs:** a Linux freestanding executable runs on any Linux runner of its
   CPU. A `libc` one needs glibc 2.34+, which `ubuntu-22.04` and later have.
 - **Tests that P/Invoke the library:** a test project's portable build carries every RID of

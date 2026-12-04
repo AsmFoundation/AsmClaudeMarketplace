@@ -2,7 +2,7 @@
 
 This file covers how each kind of output is linked on each OS, how a program reaches its C
 library without the target's sysroot or SDK, and the link options that matter in production.
-Every link line here is the one the 0.3.0 and 0.4.0 targets produce, with the bundled lld
+Every link line here is the one the 0.3.0 to 0.5.0 targets produce, with the bundled lld
 23.1.5. The error messages are lld's own. [Platforms and runtime identifiers](platforms.md)
 covers the RIDs, and how one source serves several of them; WebAssembly's links are in
 [WebAssembly](webassembly.md).

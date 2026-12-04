@@ -3,7 +3,7 @@
 One `.asmproj` builds for eight native platforms and two WebAssembly ones, named the way .NET
 names them: by runtime identifier (RID). Any build machine builds any of them. This file covers
 the RIDs, how a project chooses them, how its sources and calls differ per platform, and what
-each platform's output looks like. Everything here was measured with the 0.3.0 and 0.4.0
+each platform's output looks like. Everything here was measured with the 0.3.0 to 0.5.0
 targets, NASM 3.02 and LLVM 23.1.5.
 
 | RID | Object format, linker | Shared library | Static library | Executable | C library (`libc`) |
@@ -50,13 +50,18 @@ a referencing project's RIDs, the project's own list, the build machine's RID):
 1. **Its own `RuntimeIdentifiers`** (or a single `RuntimeIdentifier`): `dotnet build` builds
    each one.
 2. **Its referencing project.** An asm project that references a RID-less one builds it for
-   its own RID, one inner build at a time. A .NET project can name the RIDs on the
+   its own RID, one inner build at a time, also a RID the referencing project sets itself (or
+   gets from a publish profile or `--ucr`), which since 0.5.0 it passes on explicitly: a plain
+   property reaches no reference. A .NET project can name the RIDs on the
    reference:
    ```xml
    <ProjectReference Include="../Crc32C/Crc32C.asmproj" RuntimeIdentifiers="linux-x64;win-x64" />
    ```
 3. **The command line:** `dotnet build -r linux-arm64` builds exactly that RID. It must be one
-   the project lists (**ASM0012**), and one AsmSdk builds (**ASM0011**).
+   the project lists (**ASM0012**), and one AsmSdk builds (**ASM0011**). The use-current-runtime
+   switch (`--ucr`) builds this machine's RID as `-r` would, and a publish profile's
+   `RuntimeIdentifier` (`dotnet publish -p:PublishProfile=<name>`) counts as one too (both
+   since 0.5.0; `dotnet run` has no `--ucr`: use `-p:UseCurrentRuntimeIdentifier=true`).
 4. **The build machine's RID**, when none of the above names one: `win-x64`, `win-arm64`,
    `linux-x64`, `linux-arm64`, `linux-musl-x64` (Alpine x64), `linux-musl-arm64`, `osx-x64`
    or `osx-arm64`, as a C++ project or a NativeAOT publish builds for its own platform first.
@@ -85,6 +90,11 @@ bin/Release/freestanding/win-x64/crc32c.dll
 bin/Release/freestanding/linux-arm64/libcrc32c.so
 bin/Release/freestanding/osx-arm64/libcrc32c.dylib
 ```
+
+Under a solution's x64 or ARM64 platform (Visual Studio's platform dropdown, `-p:Platform=`)
+every RID still builds, each naming its own architecture, into `bin/<Platform>/` as a
+`.csproj`'s outputs go; before 0.5.0 the RIDs of the other architecture stopped with
+`NETSDK1032`.
 
 Without `RuntimeIdentifier`, the build is the *RID outer build*. It builds each RID in turn,
 in parallel when the build is, and links nothing itself, just as the outer build of a

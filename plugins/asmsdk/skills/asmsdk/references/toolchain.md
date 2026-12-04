@@ -146,8 +146,9 @@ nasm -f elf64 -l hello.lst -o hello.o hello.asm
      6 00000003 C3                          ret
 ```
 
-**For MSBuild diagnostics,** add `<AsmFlags>-Xvc</AsmFlags>`. NASM then reports
-`hello.asm(5): error : …`, which MSBuild counts and IDEs link to.
+**MSBuild diagnostics:** the build passes `-Xvc` (and `-Z`, the messages file it logs) itself,
+so NASM's messages are `hello.asm(5): error : …`, which MSBuild counts and IDEs link to. Run by
+hand, NASM prints its own `hello.asm:5: error: …` unless you pass `-Xvc` too.
 
 ### llvm-mc 23.1.5
 

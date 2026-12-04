@@ -125,14 +125,16 @@ python evals/build_check.py --result task.json --feed <folder with AsmFoundation
   machine that builds (`AsmFoundation.Toolchain.<rid>`). The toolchain package has its own
   version: 0.2.0 for SDK 0.3.0 and 0.4.0, 0.2.1 (the same tools) for SDK 0.5.0.
 - **Every prompt, grader and `SDK_VERSION` name 0.5.0**, as they moved to 0.4.0 for plugin
-  0.4.0. Measured 2026-12-04 with the 0.5.0 packages of the release commit (AsmSdk b1cba96,
-  before nuget.org had them), on Windows x64 with Docker: all 12 controls passed or failed as
-  their names say, and this time the Linux outputs ran too (the .NET app of
+  0.4.0. Measured 2026-12-04 with the 0.5.0 packages of the release commit (AsmSdk 2a470bc,
+  packed before nuget.org had them), on Windows x64 with Docker: all 12 controls passed or
+  failed as their names say, and this time the Linux outputs ran too (the .NET app of
   `task-dotnet-interop` printed 10 in `mcr.microsoft.com/dotnet/runtime:10.0`, the package
   task's tool exited 0, and Node printed `-10 0 9` from the wasm library's module).
-  `task-wasm-library` `fail-1` stopped with
-  ASM0023 and `fail-2` with llvm-mc's crash (ASM0019, after 0.5.0's `error llvm-mc` line for
-  the same crash, which names the SDK's wrapper in `obj/` rather than the source). Measured
+  `task-wasm-library` `fail-1` stopped with ASM0023 and `fail-2` with llvm-mc's crash, which
+  0.5.0 reports twice: `sum.wasm.s : error llvm-mc: ELEMENT_SIZE: absolute addressing not
+  supported!`, then ASM0019 with the cause and the rule. (The same run with b1cba96's packages,
+  earlier that day, gave the same verdicts, but named the SDK's wrapper in `obj/` in the first
+  line; this suite found that, and AsmSdk 19e77fd fixed it before the release.) Measured
   2026-11-26 with the 0.4.0 packages, without Docker: the same verdicts.
 - **Bash is not needed:** the cases grant only Read, Glob, Grep, Skill, Write and Edit.
   This lets the suite run on native Windows, where `claude plugin eval` refuses shell

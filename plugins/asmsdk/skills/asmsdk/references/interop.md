@@ -581,7 +581,7 @@ the RID being published (`dotnet build Crc.asmproj -c Release -r win-x64`):
   `SkiaSharp.NativeAssets.*` packages. Or put the binaries inside the wrapper's package
   with `PrivateAssets="all"` (above).
 
-**Example:** [Shipping to .NET through NuGet](https://asmfoundation.github.io/AsmSdk/examples/nuget-for-dotnet.html) packs an assembly library for seven RIDs and its C# wrapper as two packages, and uses them from a program by version.
+**Example:** [Shipping to .NET through NuGet](https://asmfoundation.github.io/AsmSdk/examples/nuget-for-dotnet.html) packs an assembly library for eight RIDs and its C# wrapper as two packages, and uses them from a program by version.
 
 ## Marshalling rules
 

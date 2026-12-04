@@ -422,10 +422,12 @@ the ones a real codebase meets:
 | `label 'x' alone on a line without a colon might be in error [-w+label-orphan]` | a typo, or a label without `:` |
 | `dword exceeds bounds [-w+number-overflow]` | a constant does not fit its size |
 
-- **Silence one warning** with `<AsmFlags>-w-label-orphan</AsmFlags>`, or for one region
-  with `[warning push]`, `[warning -label-orphan]` … `[warning pop]`.
-- **Make them count:** add `-Xvc` to `AsmFlags`, and every warning becomes an MSBuild
-  warning with file and line. `TreatWarningsAsErrors` makes them errors, as in a `.csproj`.
+- **Silence one warning** with `<NoWarn>$(NoWarn);label-orphan</NoWarn>` (or
+  `-nowarn:label-orphan` on the command line), or for one region with `[warning push]`,
+  `[warning -label-orphan]` … `[warning pop]`.
+- **Make them count:** each one is an MSBuild warning at its file and line, with its name as
+  its code (`x.asm(9): warning label-orphan: …`). `TreatWarningsAsErrors` makes them errors,
+  as in a `.csproj`, and `WarningsNotAsErrors` keeps one a warning.
 
 ## Templates
 

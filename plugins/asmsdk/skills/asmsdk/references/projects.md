@@ -365,8 +365,8 @@ file can hold settings for both the C# and the assembly projects of a solution:
 <Project>
   <PropertyGroup Condition="'$(UsingAsmFoundationSdk)' == 'true'">
     <TargetFramework>libc</TargetFramework>                <!-- every asm project links its C library -->
-    <AsmFlags>-Xvc</AsmFlags>                              <!-- NASM messages become MSBuild errors -->
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>    <!-- NASM's and llvm-mc's warnings too -->
+
   </PropertyGroup>
   <ItemGroup Condition="'$(UsingAsmFoundationSdk)' == 'true' and $(RuntimeIdentifier.StartsWith('linux-'))">
     <LinkerArg Include="-z defs" />                        <!-- undefined symbols fail the link -->
